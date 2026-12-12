@@ -1,4 +1,3 @@
-import { In } from 'typeorm';
 import {
   Transaction,
   TransactionStatus,
@@ -184,8 +183,8 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .createQueryBuilder('transaction')
       .select('MAX(transaction.blockNumber)', 'maxBlock')
       .where('transaction.origin = :origin', { origin })
-      .andWhere({
-        status: In([TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated]),
+      .andWhere('transaction.status IN (:...statuses)', {
+        statuses: [TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated],
       })
       .getRawOne();
 

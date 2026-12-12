@@ -214,7 +214,7 @@ export class AppConfig {
     if (value !== undefined) {
       const parsed = Number(value);
       if (isNaN(parsed)) {
-        throw new Error(`Environment variable ${key} must be a valid number`);
+        throw new Error(`Environment variable ${key} must be a valid number, got: ${value}`);
       }
       return parsed;
     }
@@ -233,7 +233,7 @@ export class AppConfig {
       try {
         return BigInt(value);
       } catch {
-        throw new Error(`Environment variable ${key} must be a valid bigint`);
+        throw new Error(`Environment variable ${key} must be a valid bigint, got: ${value}`);
       }
     }
     if (defaultValue !== undefined) {
@@ -255,7 +255,7 @@ export class AppConfig {
       if (lowercased === 'false' || lowercased === '0' || lowercased === 'no') {
         return false;
       }
-      throw new Error(`Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no)`);
+      throw new Error(`Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no), got: ${value}`);
     }
     if (defaultValue !== undefined) {
       return defaultValue;

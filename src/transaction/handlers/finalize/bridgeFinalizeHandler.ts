@@ -76,6 +76,8 @@ export class BridgeFinalizeHandler extends GlobalHandler {
 
       } catch (error) {
         logger.error('Error processing execution event', { eventId: event.id, error });
+        // A later withdrawal would advance the exclusive cursor past this event.
+        if (this.origin === BridgeOrigin.Via) return false;
       }
     }
 

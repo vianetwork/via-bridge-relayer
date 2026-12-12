@@ -56,20 +56,17 @@ async function main() {
 
     log.info('🔍 Testing provider connectivity...');
 
-    try {
-      const [ethBlockNumber, viaBlockNumber] = await Promise.all([
-        ethProvider.getBlockNumber(),
-        viaProvider.getBlockNumber()
-      ]);
-
-      log.info(`✅ ETH Provider connected - Block: ${ethBlockNumber}`);
-      log.info(`✅ Via Provider connected - Block: ${viaBlockNumber}`);
-    } catch (error) {
-      throw Object.assign(new Error('Provider connectivity test failed'), {
-        method: 'getBlockNumber',
-        ...rpcErrorFields(error),
-      });
-    }
+    const checkHead = async (chain: string, provider: ethers.Provider) => {
+      try {
+        const block = await provider.getBlockNumber();
+        log.info(`✅ ${chain} Provider connected - Block: ${block}`);
+      } catch (error) {
+        throw Object.assign(new Error('Provider connectivity test failed'), {
+          chain, method: 'getBlockNumber', ...rpcErrorFields(error),
+        });
+      }
+    };
+    await Promise.all([checkHead('Ethereum', ethProvider), checkHead('Via', viaProvider)]);
 
     // Initialize database connections
     log.info('🔄 Initializing database connections...');

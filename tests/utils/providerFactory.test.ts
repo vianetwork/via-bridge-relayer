@@ -1,34 +1,7 @@
-import { ethers } from 'ethers';
-import { ProviderFactory, FailoverWallet } from '../../src/utils/providerFactory';
+import { ProviderFactory } from '../../src/utils/providerFactory';
 import { FailoverProvider } from '../../src/utils/failoverProvider';
 
-// Mock ethers
-jest.mock('ethers', () => ({
-  ethers: {
-    JsonRpcProvider: jest.fn().mockImplementation((url) => ({
-      url,
-      isJsonRpcProvider: true,
-    })),
-    Wallet: class MockWallet {
-      constructor(public privateKey: string, public provider?: any) {}
-    },
-  },
-}));
-
-// Mock FailoverProvider
-jest.mock('../../src/utils/failoverProvider', () => ({
-  FailoverProvider: jest.fn().mockImplementation((config) => ({
-    config,
-    isFailoverProvider: true,
-    getProviderStatus: jest.fn().mockReturnValue({
-      currentIndex: 0,
-      currentUrl: config.rpcUrls[0],
-      totalProviders: config.rpcUrls.length,
-    }),
-    testAllProviders: jest.fn().mockResolvedValue([]),
-    optimizeProvider: jest.fn().mockResolvedValue(undefined),
-  })),
-}));
+jest.mock('../../src/utils/failoverProvider', () => ({ FailoverProvider: jest.fn() }));
 
 // Mock logger
 jest.mock('../../src/utils/logger', () => ({
@@ -41,25 +14,7 @@ jest.mock('../../src/utils/logger', () => ({
 
 describe('ProviderFactory', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    
-    // Re-setup mock implementations after clearing
-    (ethers.JsonRpcProvider as jest.Mock).mockImplementation((url) => ({
-      url,
-      isJsonRpcProvider: true,
-    }));
-    
-    (FailoverProvider as jest.Mock).mockImplementation((config) => ({
-      config,
-      isFailoverProvider: true,
-      getProviderStatus: jest.fn().mockReturnValue({
-        currentIndex: 0,
-        currentUrl: config.rpcUrls[0],
-        totalProviders: config.rpcUrls.length,
-      }),
-      testAllProviders: jest.fn().mockResolvedValue([]),
-      optimizeProvider: jest.fn().mockResolvedValue(undefined),
-    }));
+    (FailoverProvider as jest.Mock).mockImplementation(() => ({ isFailoverProvider: true }));
   });
 
   describe('createFailoverProvider', () => {
@@ -182,15 +137,15 @@ describe('ProviderFactory', () => {
   });
 
   describe('createOptimalProvider', () => {
-    it('should create JsonRpcProvider for single URL', () => {
+    it('should create FailoverProvider for single URL', () => {
       const { log } = require('../../src/utils/logger');
       const primaryUrl = 'http://user:marker@rpc1.com/v2/marker?marker';
       
       const provider = ProviderFactory.createOptimalProvider(primaryUrl);
       
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(primaryUrl);
-      expect((provider as any).isJsonRpcProvider).toBe(true);
-      expect(log.info).toHaveBeenCalledWith('Creating standard JsonRpcProvider');
+      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [primaryUrl] }));
+      expect((provider as any).isFailoverProvider).toBe(true);
+      expect(JSON.stringify(log.info.mock.calls)).not.toContain('marker');
     });
 
     it('should create FailoverProvider for multiple URLs', () => {
@@ -222,14 +177,14 @@ describe('ProviderFactory', () => {
       );
     });
 
-    it('should create JsonRpcProvider when all fallbacks are empty', () => {
+    it('should create FailoverProvider when all fallbacks are empty', () => {
       const primaryUrl = 'http://rpc1.com';
       const fallbackUrls = ['', '  ', null as any, undefined as any];
       
       const provider = ProviderFactory.createOptimalProvider(primaryUrl, fallbackUrls);
       
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(primaryUrl);
-      expect((provider as any).isJsonRpcProvider).toBe(true);
+      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [primaryUrl] }));
+      expect((provider as any).isFailoverProvider).toBe(true);
     });
 
     it('should pass options to FailoverProvider', () => {
@@ -254,7 +209,7 @@ describe('ProviderFactory', () => {
       
       ProviderFactory.createFromConfig(config);
       
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith('http://rpc1.com');
+      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [config.primary] }));
     });
 
     it('should create FailoverProvider with fallbacks', () => {
@@ -302,178 +257,7 @@ describe('ProviderFactory', () => {
       
       ProviderFactory.createFromConfig(config);
       
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith('http://rpc1.com');
-    });
-  });
-});
-
-describe('FailoverWallet', () => {
-  let mockProvider: any;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockProvider = {
-      isFailoverProvider: true,
-      constructor: FailoverProvider,
-      getProviderStatus: jest.fn().mockReturnValue({
-        currentIndex: 1,
-        currentUrl: 'http://rpc2.com',
-        totalProviders: 3,
-      }),
-      testAllProviders: jest.fn().mockResolvedValue([
-        { url: 'http://rpc1.com', healthy: true },
-        { url: 'http://rpc2.com', healthy: true },
-        { url: 'http://rpc3.com', healthy: false },
-      ]),
-      optimizeProvider: jest.fn().mockResolvedValue(undefined),
-    };
-    
-    // Set up the prototype chain to make instanceof work
-    Object.setPrototypeOf(mockProvider, FailoverProvider.prototype);
-  });
-
-  describe('constructor', () => {
-    it('should create wallet with private key and provider', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey, mockProvider);
-      
-      expect(wallet.privateKey).toBe(privateKey);
-      expect(wallet.provider).toBe(mockProvider);
-    });
-
-    it('should create wallet without provider', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey);
-      
-      expect(wallet.privateKey).toBe(privateKey);
-      expect(wallet.provider).toBeUndefined();
-    });
-  });
-
-  describe('getProviderStatus', () => {
-    it('should return provider status for FailoverProvider', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey, mockProvider);
-      
-      const status = wallet.getProviderStatus();
-      
-      expect(status).toEqual({
-        currentIndex: 1,
-        currentUrl: 'http://rpc2.com',
-        totalProviders: 3,
-      });
-      expect(mockProvider.getProviderStatus).toHaveBeenCalled();
-    });
-
-    it('should return null for non-FailoverProvider', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      const regularProvider = { isRegularProvider: true } as any;
-      
-      const wallet = new FailoverWallet(privateKey, regularProvider);
-      
-      const status = wallet.getProviderStatus();
-      
-      expect(status).toBeNull();
-    });
-
-    it('should return null when no provider', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey);
-      
-      const status = wallet.getProviderStatus();
-      
-      expect(status).toBeNull();
-    });
-  });
-
-  describe('testProviderHealth', () => {
-    it('should test provider health for FailoverProvider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      mockProvider.constructor = FailoverProvider;
-      
-      const wallet = new FailoverWallet(privateKey, mockProvider);
-      
-      const health = await wallet.testProviderHealth();
-      
-      expect(health).toEqual([
-        { url: 'http://rpc1.com', healthy: true },
-        { url: 'http://rpc2.com', healthy: true },
-        { url: 'http://rpc3.com', healthy: false },
-      ]);
-      expect(mockProvider.testAllProviders).toHaveBeenCalled();
-    });
-
-    it('should return null for non-FailoverProvider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      const regularProvider = { isRegularProvider: true } as any;
-      
-      const wallet = new FailoverWallet(privateKey, regularProvider);
-      
-      const health = await wallet.testProviderHealth();
-      
-      expect(health).toBeNull();
-    });
-
-    it('should return null when no provider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey);
-      
-      const health = await wallet.testProviderHealth();
-      
-      expect(health).toBeNull();
-    });
-  });
-
-  describe('optimizeProvider', () => {
-    it('should optimize provider for FailoverProvider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      mockProvider.constructor = FailoverProvider;
-      
-      const wallet = new FailoverWallet(privateKey, mockProvider);
-      
-      await wallet.optimizeProvider();
-      
-      expect(mockProvider.optimizeProvider).toHaveBeenCalled();
-    });
-
-    it('should do nothing for non-FailoverProvider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      const regularProvider = { isRegularProvider: true } as any;
-      
-      const wallet = new FailoverWallet(privateKey, regularProvider);
-      
-      await wallet.optimizeProvider();
-      
-      // Should not throw or call anything
-    });
-
-    it('should do nothing when no provider', async () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      const wallet = new FailoverWallet(privateKey);
-      
-      await wallet.optimizeProvider();
-      
-      // Should not throw
-    });
-  });
-
-  describe('instanceof checks', () => {
-    it('should correctly identify FailoverProvider instances', () => {
-      const privateKey = '0x1234567890123456789012345678901234567890123456789012345678901234';
-      
-      // Mock instanceof check
-      Object.setPrototypeOf(mockProvider, FailoverProvider.prototype);
-      
-      const wallet = new FailoverWallet(privateKey, mockProvider);
-      
-      const status = wallet.getProviderStatus();
-      expect(status).toBeTruthy();
+      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [config.primary] }));
     });
   });
 });

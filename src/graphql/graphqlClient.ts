@@ -133,7 +133,8 @@ export class GraphQLClient {
       }
 
       // Fetch errors can include the Authorization header value.
-      throw new GraphQLClientError('Network error');
+      const code = (error as { cause?: NodeJS.ErrnoException }).cause?.code;
+      throw new GraphQLClientError(code ? `Network error: ${code}` : 'Network error');
     } finally {
       clearTimeout(timeoutId);
     }
@@ -141,9 +142,5 @@ export class GraphQLClient {
 
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  getEndpoint(): string {
-    return this.endpoint;
   }
 }

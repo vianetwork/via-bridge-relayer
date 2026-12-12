@@ -22,6 +22,15 @@ test('Graph request failures do not expose invalid authorization headers', async
   expect(request).toHaveBeenCalledWith(endpoint, expect.anything());
 });
 
+test('Graph fetch errors keep the network code and omit the cause text', async () => {
+  const { GraphQLClient } = await import('../../src/graphql/graphqlClient');
+  const client = new GraphQLClient({ endpoint: 'https://graph.example', retryAttempts: 1 });
+  jest.spyOn(global, 'fetch').mockRejectedValue(Object.assign(new Error('marker'), {
+    cause: { code: 'ENOTFOUND', message: 'marker' },
+  }));
+  await expect(client.query('query {}')).rejects.toThrow(/^Network error: ENOTFOUND$/);
+});
+
 test.each(['development', 'production'])('scrubs URLs before every %s transport writes', async mode => {
   process.env = { ...originalEnv, NODE_ENV: mode, ENABLE_FILE_LOGGING: 'true' };
   jest.resetModules();
