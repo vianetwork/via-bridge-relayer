@@ -2,13 +2,17 @@ import { GlobalHandler } from '../globalHandler';
 import { TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
 import logger from '../../../utils/logger';
-import { appConfig } from '../../../utils/config';
 import { DepositExecuted } from '../../../entities/depositExecuted.entity';
 import { MessageWithdrawalExecuted } from '../../../entities/messageWithdrawalExecuted.entity';
 
 export class BridgeFinalizeHandler extends GlobalHandler {
 
   async handle(): Promise<boolean> {
+    if (this.origin === BridgeOrigin.Via) {
+      const pending = await this.transactionRepository.getTransactionsByStatus(TransactionStatus.Pending, this.origin, 1);
+      if (pending.length === 0) return false;
+    }
+
     const lastFinalizedBlockFromDb = await this.transactionRepository.getLastFinalizedBlock(this.origin);
     const lastFinalizedBlock = Math.max(lastFinalizedBlockFromDb, this.destinationStartingBlock);
     const currentBlock = await this.destinationProvider.getBlockNumber();

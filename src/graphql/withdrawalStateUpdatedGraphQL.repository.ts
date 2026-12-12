@@ -6,7 +6,6 @@ import {
   WithdrawalStateUpdatedQueryResponse,
   GraphQLWithdrawalStateUpdated,
 } from './types';
-import logger from '../utils/logger';
 
 /**
  * GraphQL-based repository for WithdrawalStateUpdated events.
@@ -24,9 +23,6 @@ export class WithdrawalStateUpdatedGraphQLRepository
 
   async connect(): Promise<void> {
     this.connected = true;
-    logger.info(
-      `WithdrawalStateUpdatedGraphQLRepository connected to: ${this.client.getEndpoint()}`
-    );
   }
 
   async disconnect(): Promise<void> {

@@ -216,8 +216,26 @@ describe('TransactionRepository', () => {
       expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
       expect(mockQueryBuilder.select).toHaveBeenCalledWith('MAX(transaction.blockNumber)', 'maxBlock');
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', { origin: BridgeOrigin.Ethereum });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.status = :status', { status: TransactionStatus.Finalized });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith({
+        status: expect.objectContaining({ type: 'in', value: [
+          TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated,
+        ] }),
+      });
       expect(result).toBe(100);
+    });
+
+    it('keeps the Via cursor after all rows advance beyond Finalized', async () => {
+      const rows = [
+        { status: TransactionStatus.L1BatchFinalized, block: 200 },
+        { status: TransactionStatus.VaultUpdated, block: 201 },
+        { status: TransactionStatus.Pending, block: 300 },
+      ];
+      mockQueryBuilder.getRawOne.mockImplementation(() => {
+        const [{ status }] = mockQueryBuilder.andWhere.mock.calls[0];
+        return { maxBlock: Math.max(...rows.filter(row => status.value.includes(row.status)).map(row => row.block)) };
+      });
+      expect(await repository.getLastFinalizedBlock(BridgeOrigin.Via)).toBe(201);
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', { origin: BridgeOrigin.Via });
     });
 
     it('should return 0 if no transactions found', async () => {

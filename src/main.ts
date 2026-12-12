@@ -14,7 +14,7 @@ import { L2MessageSentRepository } from './database/l2MessageSent.repository';
 import { VaultControllerTransactionRepository } from './database/vaultControllerTransaction.repository';
 import { relayerDataSource, graphDataSource } from './database/typeorm.config';
 import { ProviderFactory } from './utils/providerFactory';
-import { FailoverProvider } from './utils/failoverProvider';
+import { rpcErrorFields } from './utils/failoverProvider';
 import { appConfig } from './utils/config';
 import { IL1MessageSentRepository, IMessageWithdrawalExecutedRepository, IWithdrawalStateUpdatedRepository } from './database/interfaces';
 import { GraphQLClient, L1MessageSentGraphQLRepository, MessageWithdrawalExecutedGraphQLRepository, WithdrawalStateUpdatedGraphQLRepository } from './graphql';
@@ -39,7 +39,6 @@ async function main() {
   let graphqlClient: GraphQLClient | null = null;
 
   try {
-    // Create failover providers with automatic fallback capabilities
     log.info('🔄 Creating failover providers...');
 
     // ETH Provider with failover
@@ -53,18 +52,10 @@ async function main() {
     });
 
     // Via Provider - use viaEthers.Provider for proper L2 transaction support
-    log.info(`Creating viaEthers.Provider for: ${appConfig.viaUrl}`);
     viaProvider = new viaEthers.Provider(appConfig.viaUrl);
 
-    // Test provider connectivity
     log.info('🔍 Testing provider connectivity...');
 
-    if (ethProvider instanceof FailoverProvider) {
-      const ethStatus = await ethProvider.testAllProviders();
-      log.info('ETH Provider Status:', ethStatus);
-    }
-
-    // Test basic connectivity
     try {
       const [ethBlockNumber, viaBlockNumber] = await Promise.all([
         ethProvider.getBlockNumber(),
@@ -74,8 +65,10 @@ async function main() {
       log.info(`✅ ETH Provider connected - Block: ${ethBlockNumber}`);
       log.info(`✅ Via Provider connected - Block: ${viaBlockNumber}`);
     } catch (error) {
-      log.error('❌ Provider connectivity test failed:', error);
-      throw error;
+      throw Object.assign(new Error('Provider connectivity test failed'), {
+        method: 'getBlockNumber',
+        ...rpcErrorFields(error),
+      });
     }
 
     // Initialize database connections
@@ -91,7 +84,6 @@ async function main() {
     // Initialize graph DataSource for L2 (and L1 if not using The Graph API)
     if (appConfig.useTheGraphForL1) {
       log.info('📊 Using The Graph API for L1 data');
-      log.info(`   Endpoint: ${appConfig.theGraphL1Endpoint}`);
 
       // Create GraphQL client for L1 data
       graphqlClient = new GraphQLClient({
@@ -185,19 +177,6 @@ async function main() {
 
       await transactionService.startWorkers();
       log.info('✅ Transaction Service started successfully with failover capabilities');
-
-      // Set up periodic provider health checks
-      setInterval(async () => {
-        try {
-          if (ethProvider instanceof FailoverProvider) {
-            const status = ethProvider.getProviderStatus();
-            log.debug(`ETH Provider Status: Index ${status.currentIndex}, URL: ${status.currentUrl}`);
-          }
-        } catch (error) {
-          log.warn('Provider health check failed:', error);
-        }
-      }, 60000); // Check every minute
-
     } else {
       log.warn('⚠️  Transaction Service not started - missing bridge addresses');
     }

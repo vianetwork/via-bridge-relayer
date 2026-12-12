@@ -44,6 +44,7 @@ module.exports = {
   getManager: jest.fn(),
 
   // Query builder related
+  In: require('typeorm/find-options/operator/In').In,
   MoreThan: jest.fn(),
   SelectQueryBuilder: jest.fn(),
   UpdateQueryBuilder: jest.fn(),

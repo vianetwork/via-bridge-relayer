@@ -57,7 +57,7 @@ export class ProviderFactory {
     const allUrls = [primaryUrl, ...fallbackUrls].filter(url => url && url.trim().length > 0);
     
     if (allUrls.length === 1) {
-      log.info(`Creating standard JsonRpcProvider for: ${primaryUrl}`);
+      log.info('Creating standard JsonRpcProvider');
       return new ethers.JsonRpcProvider(primaryUrl);
     }
     

@@ -1,212 +1,135 @@
-// Mock config
-jest.mock('../../../../src/utils/config', () => ({
-  appConfig: {
-    ethWaitBlockConfirmations: 12,
-    viaWaitBlockConfirmations: 6,
-    transactionBatchSize: 10,
-    ethBridgeInitiatedEvent: 'BridgeInitiated',
-    viaBridgeInitiatedEvent: 'BridgeInitiated',
-    ethereumBridgeAddress: '0x1234567890123456789012345678901234567890',
-    viaBridgeAddress: '0x1234567890123456789012345678901234567891',
-    ethUrl: 'http://eth',
-    viaUrl: 'http://via',
-  },
-}));
-
 import { BridgeInitiatedHandler } from '../../../../src/transaction/handlers/initiate/bridgeInitiatedHandler';
 import { BridgeOrigin } from '../../../../src/types/types';
+import { TransactionStatus } from '../../../../src/entities/transactions.entity';
 
-// Mock logger
+jest.mock('../../../../src/utils/config', () => ({
+  appConfig: {
+    ethWaitBlockConfirmations: 50,
+    viaWaitBlockConfirmations: 6,
+    transactionBatchSize: 10,
+    ethStartingBlock: 90,
+    viaStartingBlock: 90,
+  },
+}));
 jest.mock('../../../../src/utils/logger', () => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  error: jest.fn(),
+  debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
 }));
 
-const contractAddresses = {
-  ethereumBridge: '0x1111111111111111111111111111111111111111',
-  viaBridge: '0x2222222222222222222222222222222222222222',
-};
+const event = { id: 'a', transactionHash: '0x01', payload: '0xab', blockNumber: 150 };
 
-describe('BridgeInitiatedHandler', () => {
-  const makeProvider = (overrides: any = {}) => ({
-    getBlockNumber: jest.fn().mockResolvedValue(200),
-    getTransactionReceipt: jest.fn(),
-    ...overrides,
-  });
-
-  const makeRepos = () => {
-    const txRepo = {
-      findByBridgeInitiatedTransactionHash: jest.fn(),
-      create: jest.fn().mockResolvedValue({ id: 1 }),
-      getLastProcessedBlock: jest.fn().mockResolvedValue(100),
-      update: jest.fn().mockResolvedValue(undefined),
-    };
-    const l1MessageSentRepo = {
-      findMany: jest.fn().mockResolvedValue([]),
-      getEventsSinceBlock: jest.fn().mockResolvedValue([]),
-    };
-    const l2MessageSentRepo = {
-      findMany: jest.fn().mockResolvedValue([]),
-      getEventsSinceBlock: jest.fn().mockResolvedValue([]),
-    };
-    const depositExecRepo = {};
-    const withdrawalExecRepo = {};
-
-    return {
-      transactionRepository: txRepo,
-      l1MessageSentRepository: l1MessageSentRepo,
-      l2MessageSentRepository: l2MessageSentRepo,
-      depositExecutedRepository: depositExecRepo,
-      messageWithdrawalExecutedRepository: withdrawalExecRepo
-    };
+function setup(origin = BridgeOrigin.Ethereum) {
+  const provider = { getBlockNumber: jest.fn().mockResolvedValue(200), getTransactionReceipt: jest.fn() };
+  const transactions = {
+    getLastProcessedBlock: jest.fn().mockResolvedValue(100),
+    findByBridgeInitiatedTransactionHash: jest.fn().mockResolvedValue(null),
+    create: jest.fn(),
   };
-
-  test('handle returns false when no events in DB', async () => {
-    const originProvider = makeProvider();
-    const destinationProvider = makeProvider();
-    const repos = makeRepos();
-    const handler = new BridgeInitiatedHandler(
-      repos.transactionRepository as any,
-      repos.depositExecutedRepository as any,
-      repos.messageWithdrawalExecutedRepository as any,
-      repos.l1MessageSentRepository as any,
-      repos.l2MessageSentRepository as any,
-      contractAddresses,
-      BridgeOrigin.Ethereum,
-      originProvider,
-      destinationProvider
-    );
-
-    const res = await handler.handle();
-    expect(res).toBe(false);
-    expect(repos.l1MessageSentRepository.getEventsSinceBlock).toHaveBeenCalled();
+  const l1 = { getEventsSinceBlock: jest.fn().mockResolvedValue([]) };
+  const l2 = { getEventsSinceBlock: jest.fn().mockResolvedValue([]) };
+  const handler = new BridgeInitiatedHandler(
+    transactions as any, {} as any, {} as any, l1 as any, l2 as any,
+    {} as any, {} as any, {} as any, origin, provider as any, {} as any
+  );
+  const getMessageInfo = jest.fn().mockResolvedValue([false]);
+  const sendTransaction = jest.fn().mockResolvedValue({ hash: '0x02' });
+  jest.spyOn(handler as any, 'getDestinationMessageManagerContract').mockReturnValue({ getMessageInfo });
+  jest.spyOn(handler as any, 'getDestinationWallet').mockReturnValue({ sendTransaction });
+  jest.spyOn(handler as any, 'getDestinationBridgeContract').mockReturnValue({
+    receiveMessage: { populateTransaction: jest.fn().mockResolvedValue({ to: 'bridge', data: '0xab' }) },
   });
+  return { handler, provider, transactions, l1, l2, getMessageInfo, sendTransaction };
+}
 
-  test('skips when transaction already exists', async () => {
-    const originProvider = makeProvider();
-    const destinationProvider = makeProvider();
-    const repos = makeRepos();
+test('empty and known-only pages make no Ethereum calls', async () => {
+  const { handler, l1, provider, transactions, sendTransaction } = setup();
+  expect(await handler.handle()).toBe(false);
+  l1.getEventsSinceBlock.mockResolvedValue([{ ...event, blockNumber: 100 }]);
+  transactions.findByBridgeInitiatedTransactionHash.mockResolvedValue({ id: 1 });
+  expect(await handler.handle()).toBe(false);
+  expect(l1.getEventsSinceBlock).toHaveBeenCalledTimes(2);
+  for (const method of Object.values(provider)) expect(method).not.toHaveBeenCalled();
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(transactions.create).not.toHaveBeenCalled();
+});
 
-    // Mock existing transaction
-    repos.transactionRepository.findByBridgeInitiatedTransactionHash.mockResolvedValue({ id: 123 });
+test('only the confirmed page after the head read supplies relay events', async () => {
+  const { handler, l1, provider, transactions, getMessageInfo, sendTransaction } = setup();
+  l1.getEventsSinceBlock.mockResolvedValueOnce([event, { ...event, transactionHash: '0x03', blockNumber: 151 }])
+    .mockResolvedValueOnce([event]);
+  expect(await handler.handle()).toBe(true);
+  expect(l1.getEventsSinceBlock.mock.calls).toEqual([[100, Number.MAX_SAFE_INTEGER, 10], [100, 150, 10]]);
+  expect(provider.getBlockNumber).toHaveBeenCalledTimes(1);
+  expect(getMessageInfo).toHaveBeenCalledTimes(1);
+  expect(sendTransaction).toHaveBeenCalledTimes(1);
+  expect(transactions.create).toHaveBeenCalledWith(expect.objectContaining({
+    bridgeInitiatedTransactionHash: event.transactionHash,
+    finalizedTransactionHash: '0x02',
+    payload: event.payload,
+    origin: BridgeOrigin.Ethereum,
+    status: TransactionStatus.Pending,
+  }));
+});
 
-    // Mock DB event
-    const mockEvent = {
-      id: '0xA',
-      vaultNonce: 1,
-      l1Vault: '0xL1',
-      l2Vault: '0xL2',
-      receiver: '0xR',
-      shares: 100n,
-      transactionHash: '0xA-TxHash',
-      blockNumber: 10,
-      payload: '0xpayloadA',
-    };
-    repos.l1MessageSentRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
-
-    const handler = new BridgeInitiatedHandler(
-      repos.transactionRepository as any,
-      repos.depositExecutedRepository as any,
-      repos.messageWithdrawalExecutedRepository as any,
-      repos.l1MessageSentRepository as any,
-      repos.l2MessageSentRepository as any,
-      contractAddresses,
-      BridgeOrigin.Ethereum,
-      originProvider,
-      destinationProvider
-    );
-
-    const res = await handler.handle();
-    expect(res).toBe(false);
-    expect(repos.transactionRepository.create).not.toHaveBeenCalled();
+test('an event removed during the head read is never sent', async () => {
+  const { handler, l1, provider, transactions, sendTransaction } = setup();
+  l1.getEventsSinceBlock.mockResolvedValue([event]);
+  provider.getBlockNumber.mockImplementation(async () => {
+    l1.getEventsSinceBlock.mockResolvedValue([]);
+    return 200;
   });
+  expect(await handler.handle()).toBe(false);
+  expect(l1.getEventsSinceBlock).toHaveBeenLastCalledWith(100, 150, 10);
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(transactions.create).not.toHaveBeenCalled();
+});
 
-  test('creates new transaction when not existing', async () => {
-    const originProvider = makeProvider();
-    const destinationProvider = makeProvider();
-    const repos = makeRepos();
-
-    repos.transactionRepository.findByBridgeInitiatedTransactionHash.mockResolvedValue(null);
-
-    const mockEvent = {
-      id: '0xB',
-      vaultNonce: 2,
-      l1Vault: '0xL1',
-      l2Vault: '0xL2',
-      receiver: '0xR',
-      shares: 100n,
-      transactionHash: '0xB-TxHash',
-      blockNumber: 11,
-      payload: '0xpayloadB',
-    };
-    repos.l1MessageSentRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
-
-    // Mock the destination bridge contract
-    const mockBridgeContract = {
-      receiveMessage: jest.fn().mockResolvedValue({ hash: '0xFinalizedHash' }),
-    };
-    jest.spyOn(BridgeInitiatedHandler.prototype as any, 'getDestinationBridgeContract').mockReturnValue(mockBridgeContract);
-
-    const handler = new BridgeInitiatedHandler(
-      repos.transactionRepository as any,
-      repos.depositExecutedRepository as any,
-      repos.messageWithdrawalExecutedRepository as any,
-      repos.l1MessageSentRepository as any,
-      repos.l2MessageSentRepository as any,
-      contractAddresses,
-      BridgeOrigin.Ethereum,
-      originProvider,
-      destinationProvider
-    );
-
-    const res = await handler.handle();
-
-    expect(res).toBe(true);
-    expect(repos.transactionRepository.create).toHaveBeenCalledWith(expect.objectContaining({
-      bridgeInitiatedTransactionHash: '0xB-TxHash',
-      payload: '0xpayloadB',
-      origin: BridgeOrigin.Ethereum
-    }));
+test('a duplicate recorded during the head read does not trigger a send', async () => {
+  const { handler, l1, provider, transactions, sendTransaction } = setup();
+  l1.getEventsSinceBlock.mockResolvedValue([event]);
+  provider.getBlockNumber.mockImplementation(async () => {
+    transactions.findByBridgeInitiatedTransactionHash.mockResolvedValue({ id: 1 });
+    return 200;
   });
+  expect(await handler.handle()).toBe(false);
+  expect(provider.getBlockNumber).toHaveBeenCalledTimes(1);
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(transactions.create).not.toHaveBeenCalled();
+});
 
-  test('returns true on error in processing loop', async () => {
-    const originProvider = makeProvider();
-    const destinationProvider = makeProvider();
-    const repos = makeRepos();
+test('an unseen hash at the cursor still checks destination state', async () => {
+  const { handler, l1, transactions, getMessageInfo, sendTransaction, provider } = setup();
+  transactions.getLastProcessedBlock.mockResolvedValue(150);
+  transactions.findByBridgeInitiatedTransactionHash.mockImplementation(async hash => hash === 'known' ? { id: 1 } : null);
+  l1.getEventsSinceBlock.mockResolvedValue([{ ...event, transactionHash: 'known' }, event]);
+  getMessageInfo.mockResolvedValue([true]);
+  expect(await handler.handle()).toBe(false);
+  expect(provider.getBlockNumber).toHaveBeenCalledTimes(1);
+  expect(getMessageInfo).toHaveBeenCalledTimes(1);
+  expect(sendTransaction).not.toHaveBeenCalled();
+});
 
-    repos.transactionRepository.findByBridgeInitiatedTransactionHash.mockResolvedValue(null);
+test('does not send an unconfirmed event or advance the cursor on head failure', async () => {
+  const { handler, l1, transactions, provider, sendTransaction } = setup();
+  l1.getEventsSinceBlock.mockResolvedValueOnce([{ ...event, blockNumber: 151 }]);
+  expect(await handler.handle()).toBe(false);
+  l1.getEventsSinceBlock.mockResolvedValueOnce([event]);
+  provider.getBlockNumber.mockRejectedValue(new Error('offline'));
+  await expect(handler.handle()).rejects.toThrow('offline');
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(transactions.create).not.toHaveBeenCalled();
+});
 
-    const mockEvent = {
-      id: '0xERR',
-      vaultNonce: 3,
-      transactionHash: '0xERR-TxHash',
-      blockNumber: 12,
-      payload: '0xpayload',
-    };
+test('keeps the Via origin query bounded by its confirmed head', async () => {
+  const { handler, l2 } = setup(BridgeOrigin.Via);
+  expect(await handler.handle()).toBe(false);
+  expect(l2.getEventsSinceBlock).toHaveBeenCalledWith(100, 194, 10);
+});
 
-    // Mock the destination bridge contract to throw
-    const mockBridgeContract = {
-      receiveMessage: jest.fn().mockRejectedValue(new Error("Bridge Error")),
-    };
-    jest.spyOn(BridgeInitiatedHandler.prototype as any, 'getDestinationBridgeContract').mockReturnValue(mockBridgeContract);
-
-    repos.l1MessageSentRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
-
-    const handler = new BridgeInitiatedHandler(
-      repos.transactionRepository as any,
-      repos.depositExecutedRepository as any,
-      repos.messageWithdrawalExecutedRepository as any,
-      repos.l1MessageSentRepository as any,
-      repos.l2MessageSentRepository as any,
-      contractAddresses,
-      BridgeOrigin.Ethereum,
-      originProvider,
-      destinationProvider
-    );
-
-    const res = await handler.handle();
-    // Catch block returns `true`.
-    expect(res).toBe(true);
-  });
+test('returns false on a send error so the worker waits before retrying', async () => {
+  const { handler, l1, transactions, sendTransaction } = setup();
+  l1.getEventsSinceBlock.mockResolvedValue([event]);
+  sendTransaction.mockRejectedValue(new Error('Bridge Error'));
+  expect(await handler.handle()).toBe(false);
+  expect(sendTransaction).toHaveBeenCalledTimes(1);
+  expect(transactions.create).not.toHaveBeenCalled();
 });

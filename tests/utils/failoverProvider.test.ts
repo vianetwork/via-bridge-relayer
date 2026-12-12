@@ -1,3 +1,4 @@
+import { log } from '../../src/utils/logger';
 import { ethers } from 'ethers';
 import { FailoverProvider, FailoverProviderConfig } from '../../src/utils/failoverProvider';
 
@@ -229,12 +230,19 @@ describe('FailoverProvider', () => {
     it('should throw error after exhausting all retries', async () => {
       const provider = new FailoverProvider(config);
       
-      // Make all providers fail
-      mockProviders.forEach(p => {
-        p.getBlockNumber.mockRejectedValue(new Error('Persistent error'));
+      const error = Object.assign(new Error('response /v2/marker'), {
+        code: 'SERVER_ERROR', shortMessage: 'server response 401', info: { responseBody: 'marker' },
       });
-      
-      await expect(provider.getBlockNumber()).rejects.toThrow('TestProvider: getBlockNumber failed after 3 attempts');
+      mockProviders.forEach(p => p.getBlockNumber.mockRejectedValue(error));
+      const failure = provider.getBlockNumber();
+      await expect(failure).rejects.toMatchObject({
+        message: 'TestProvider: getBlockNumber failed after 3 attempts',
+        method: 'getBlockNumber', index: 2, attempt: 3, code: error.code, shortMessage: error.shortMessage,
+      });
+      expect(log.warn).toHaveBeenCalledWith('TestProvider: RPC request failed', {
+        method: 'getBlockNumber', index: 0, attempt: 1, code: error.code, shortMessage: error.shortMessage,
+      });
+      expect(JSON.stringify((log.warn as jest.Mock).mock.calls)).not.toContain('marker');
     });
 
     it('should not failover on non-network errors when autoFailover is false', async () => {
@@ -386,6 +394,18 @@ describe('FailoverProvider', () => {
       provider = new FailoverProvider(config);
     });
 
+    it('keeps connection URLs private in status and failed health checks', async () => {
+      const rpcUrls = ['https://marker@rpc.example/v2/marker', 'https://rpc.example?marker'];
+      const failover = new FailoverProvider({ rpcUrls });
+      expect(failover.getProviderStatus().currentUrl).toBe('https://rpc.example');
+      expect(failover.currentProvider).toMatchObject({ url: rpcUrls[0] });
+      jest.spyOn(failover.currentProvider, 'getBlockNumber').mockRejectedValue(new Error(rpcUrls[0]));
+      expect(await failover.testAllProviders()).toEqual([
+        { url: 'https://rpc.example', healthy: false },
+        { url: 'https://rpc.example', healthy: true, latency: expect.any(Number) },
+      ]);
+    });
+
     it('should test all providers connectivity', async () => {
       mockProviders[0].getBlockNumber.mockResolvedValue(12345);
       mockProviders[1].getBlockNumber.mockRejectedValue(new Error('Connection failed'));
@@ -402,7 +422,6 @@ describe('FailoverProvider', () => {
       expect(results[1]).toEqual({
         url: 'http://rpc2.example.com',
         healthy: false,
-        error: 'Connection failed',
       });
       expect(results[2]).toEqual({
         url: 'http://rpc3.example.com',

@@ -132,9 +132,8 @@ export class GraphQLClient {
         );
       }
 
-      throw new GraphQLClientError(
-        `Network error: ${(error as Error).message}`
-      );
+      // Fetch errors can include the Authorization header value.
+      throw new GraphQLClientError('Network error');
     } finally {
       clearTimeout(timeoutId);
     }

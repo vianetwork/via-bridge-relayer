@@ -184,13 +184,13 @@ describe('ProviderFactory', () => {
   describe('createOptimalProvider', () => {
     it('should create JsonRpcProvider for single URL', () => {
       const { log } = require('../../src/utils/logger');
-      const primaryUrl = 'http://rpc1.com';
+      const primaryUrl = 'http://user:marker@rpc1.com/v2/marker?marker';
       
       const provider = ProviderFactory.createOptimalProvider(primaryUrl);
       
       expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(primaryUrl);
       expect((provider as any).isJsonRpcProvider).toBe(true);
-      expect(log.info).toHaveBeenCalledWith('Creating standard JsonRpcProvider for: http://rpc1.com');
+      expect(log.info).toHaveBeenCalledWith('Creating standard JsonRpcProvider');
     });
 
     it('should create FailoverProvider for multiple URLs', () => {

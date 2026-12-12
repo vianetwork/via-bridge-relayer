@@ -9,7 +9,6 @@ import {
   MessageWithdrawalExecutedQueryResponse,
   GraphQLMessageWithdrawalExecuted,
 } from './types';
-import logger from '../utils/logger';
 
 /**
  * GraphQL-based repository for MessageWithdrawalExecuted events.
@@ -27,9 +26,6 @@ export class MessageWithdrawalExecutedGraphQLRepository
 
   async connect(): Promise<void> {
     this.connected = true;
-    logger.info(
-      `MessageWithdrawalExecutedGraphQLRepository connected to: ${this.client.getEndpoint()}`
-    );
   }
 
   async disconnect(): Promise<void> {

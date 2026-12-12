@@ -1,3 +1,4 @@
+import { displayUrl } from './displayUrl';
 import * as dotenv from 'dotenv';
 
 // Load environment variables from .env file if it exists
@@ -169,15 +170,6 @@ export class AppConfig {
       this.validateConfiguration();
 
     } catch (error) {
-      // Only log to console in non-test environments to keep test output clean
-      // Check for Jest environment or explicit test NODE_ENV
-      const isTestEnvironment = process.env.NODE_ENV === 'test' ||
-        process.env.JEST_WORKER_ID !== undefined ||
-        typeof (global as any).describe === 'function';
-
-      if (!isTestEnvironment) {
-        console.error('❌ Configuration validation failed:', error);
-      }
       throw new Error(`Configuration Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
@@ -222,7 +214,7 @@ export class AppConfig {
     if (value !== undefined) {
       const parsed = Number(value);
       if (isNaN(parsed)) {
-        throw new Error(`Environment variable ${key} must be a valid number, got: ${value}`);
+        throw new Error(`Environment variable ${key} must be a valid number`);
       }
       return parsed;
     }
@@ -241,7 +233,7 @@ export class AppConfig {
       try {
         return BigInt(value);
       } catch {
-        throw new Error(`Environment variable ${key} must be a valid bigint, got: ${value}`);
+        throw new Error(`Environment variable ${key} must be a valid bigint`);
       }
     }
     if (defaultValue !== undefined) {
@@ -263,7 +255,7 @@ export class AppConfig {
       if (lowercased === 'false' || lowercased === '0' || lowercased === 'no') {
         return false;
       }
-      throw new Error(`Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no), got: ${value}`);
+      throw new Error(`Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no)`);
     }
     if (defaultValue !== undefined) {
       return defaultValue;
@@ -323,7 +315,7 @@ export class AppConfig {
     try {
       new URL(url);
     } catch {
-      throw new Error(`${fieldName} must be a valid URL, got: ${url}`);
+      throw new Error(`${fieldName} must be a valid URL`);
     }
   }
 
@@ -438,8 +430,8 @@ export class AppConfig {
   public getSanitizedConfig(): Record<string, any> {
     return {
       configSource: this.configSource,
-      ethUrl: this.ethUrl,
-      viaUrl: this.viaUrl,
+      ethUrl: displayUrl(this.ethUrl),
+      viaUrl: displayUrl(this.viaUrl),
       ethereumBridgeAddress: this.ethereumBridgeAddress,
       viaBridgeAddress: this.viaBridgeAddress,
       l1BridgeMessageManagerAddress: this.l1BridgeMessageManagerAddress,
@@ -479,7 +471,7 @@ export class AppConfig {
       l2GraphSchema: this.l2GraphSchema,
       useTheGraphForL1: this.useTheGraphForL1,
       theGraphApiKey: this.theGraphApiKey ? '***REDACTED***' : undefined,
-      theGraphL1Endpoint: this.theGraphL1Endpoint,
+      theGraphL1Endpoint: this.theGraphL1Endpoint && displayUrl(this.theGraphL1Endpoint),
       theGraphRetryAttempts: this.theGraphRetryAttempts,
       theGraphRetryDelay: this.theGraphRetryDelay,
       theGraphRequestTimeout: this.theGraphRequestTimeout,
