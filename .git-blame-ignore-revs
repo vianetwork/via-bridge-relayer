@@ -1,2 +1,2 @@
-# Oxfmt first run. Use git config blame.ignoreRevsFile .git-blame-ignore-revs locally.
-c4a3769e41e8d42748d5e1a0a80fafe092cca578
+# Oxfmt first run, squash-merged with its tooling. Use git config blame.ignoreRevsFile .git-blame-ignore-revs locally.
+78b584dec527ad68c24ffff31c9b2790cf06497e
