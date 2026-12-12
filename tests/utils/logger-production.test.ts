@@ -70,3 +70,20 @@ test.each(['development', 'production'])('scrubs URLs before every %s transport 
     logger.close();
   }
 });
+
+test('scrubs URLs with any scheme length in linear time', async () => {
+  process.env = { ...originalEnv, NODE_ENV: 'development' };
+  jest.resetModules();
+  const logger = (await import('../../src/utils/logger')).default;
+  const lines: string[] = [];
+  for (const transport of logger.transports) {
+    transport.log = (info, next) => {
+      lines.push(info[Symbol.for('message')]);
+      next();
+    };
+  }
+  const started = Date.now();
+  logger.error(`${'a'.repeat(33)}://example.com/markerPath ${'a-'.repeat(32000)}`);
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(lines.join('\n')).not.toContain('markerPath');
+});
