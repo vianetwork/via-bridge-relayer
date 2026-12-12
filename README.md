@@ -320,6 +320,20 @@ src/
 npm test
 ```
 
+### Checks
+
+CI runs these on Node 24 (24.11 or newer). Run them before opening a pull request.
+
+```bash
+npm ci --ignore-scripts
+npm run build
+npm run format:check   # npm run format rewrites files with Oxfmt
+npm run konsistent     # class exports named after their file, re-exports only in the listed index files
+npm run check:dupes    # jscpd: copies of 5+ lines and 50 tokens in src, contract ABIs excluded
+```
+
+Keep the duplication limit in `.jscpd.json` at or below the measured percentage. `npm run health` reports without failing.
+
 ### Logging
 
 The relayer uses Winston for logging with the following levels:

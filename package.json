@@ -20,8 +20,11 @@
     "test:ci": "jest --ci --coverage --watchAll=false",
     "lint": "eslint src/ scripts/",
     "lint:fix": "eslint src/ scripts/ --fix",
-    "format": "prettier --write src/ scripts/",
-    "format:check": "prettier --check src/ scripts/"
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "check:dupes": "jscpd --config .jscpd.json",
+    "health": "jscpd --config .jscpd.json --health --threshold 100",
+    "konsistent": "konsistent"
   },
   "keywords": [
     "ethereum",
@@ -56,8 +59,10 @@
     "@typescript-eslint/parser": "^8.37.0",
     "eslint": "^9.31.0",
     "jest": "^29.7.0",
+    "jscpd": "^5.4.3",
+    "konsistent": "^1.0.0-beta.13",
     "nodemon": "^3.0.1",
-    "prettier": "^3.6.2",
+    "oxfmt": "0.80.0",
     "ts-jest": "^29.1.1",
     "ts-node": "^10.9.1",
     "typescript": "^5.2.2"

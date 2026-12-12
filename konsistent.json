@@ -1,0 +1,63 @@
+{
+  "$schema": "./node_modules/konsistent/konsistent.schema.json",
+  "version": "v1",
+  "conventions": [
+    {
+      "name": "handler-exports-its-class",
+      "paths": "src/transaction/handlers/**/{name}Handler.ts",
+      "must": {
+        "exportClasses": ["${name.toPascalCase()}Handler"]
+      }
+    },
+    {
+      "name": "repository-exports-its-class",
+      "paths": "src/**/{name}.repository.ts",
+      "must": {
+        "exportClasses": ["${name.toPascalCase()}Repository"]
+      }
+    },
+    {
+      "name": "entity-exports-its-class",
+      "paths": "src/entities/{name}.entity.ts",
+      "must": {
+        "exportClasses": ["${name.toPascalCase()}"]
+      },
+      "excludeFiles": ["src/entities/base.entity.ts"]
+    },
+    {
+      "name": "base-entity-exports-base-entity",
+      "paths": "src/entities/base.entity.ts",
+      "must": {
+        "exportClasses": ["BaseEntity"]
+      }
+    },
+    {
+      "name": "no-barrels-or-value-re-exports",
+      "paths": "src/**/*.ts",
+      "must": {
+        "exportValuesFromCurrentDir": false,
+        "exportValuesFromParents": false,
+        "exportValuesFromExternals": false
+      },
+      "mustNot": {
+        "areBarrelFiles": true
+      },
+      "excludeFiles": [
+        "src/database/index.ts",
+        "src/database/interfaces/index.ts",
+        "src/entities/index.ts",
+        "src/graphql/index.ts"
+      ]
+    }
+  ],
+  "kebabToPascalMap": {
+    "l1BatchFinalized": "L1BatchFinalized",
+    "l1BatchNumber": "L1BatchNumber",
+    "l1MessageSent": "L1MessageSent",
+    "l2MessageSent": "L2MessageSent",
+    "l1MessageSentGraphQL": "L1MessageSentGraphQL",
+    "messageWithdrawalExecutedGraphQL": "MessageWithdrawalExecutedGraphQL",
+    "withdrawalStateUpdatedGraphQL": "WithdrawalStateUpdatedGraphQL",
+    "transactions": "Transaction"
+  }
+}
