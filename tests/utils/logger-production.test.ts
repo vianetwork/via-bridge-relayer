@@ -81,7 +81,7 @@ test.each(['development', 'production'])(
   }
 );
 
-test('scrubs URLs with any scheme length in linear time', async () => {
+test('scrubs URLs with any scheme length or leading punctuation in linear time', async () => {
   process.env = { ...originalEnv, NODE_ENV: 'development' };
   jest.resetModules();
   const logger = (await import('../../src/utils/logger')).default;
@@ -94,6 +94,8 @@ test('scrubs URLs with any scheme length in linear time', async () => {
   }
   const started = Date.now();
   logger.error(`${'a'.repeat(33)}://example.com/markerPath ${'a-'.repeat(32000)}`);
+  logger.error('Error: -https://example.com/markerPath');
   expect(Date.now() - started).toBeLessThan(1000);
   expect(lines.join('\n')).not.toContain('markerPath');
+  expect(lines.join('\n')).toContain('Error: -https://example.com');
 });
