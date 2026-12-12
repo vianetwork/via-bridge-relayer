@@ -45,8 +45,7 @@
       "excludeFiles": [
         "src/database/index.ts",
         "src/database/interfaces/index.ts",
-        "src/entities/index.ts",
-        "src/graphql/index.ts"
+        "src/entities/index.ts"
       ]
     }
   ],
@@ -55,9 +54,6 @@
     "l1BatchNumber": "L1BatchNumber",
     "l1MessageSent": "L1MessageSent",
     "l2MessageSent": "L2MessageSent",
-    "l1MessageSentGraphQL": "L1MessageSentGraphQL",
-    "messageWithdrawalExecutedGraphQL": "MessageWithdrawalExecutedGraphQL",
-    "withdrawalStateUpdatedGraphQL": "WithdrawalStateUpdatedGraphQL",
     "transactions": "Transaction"
   }
 }

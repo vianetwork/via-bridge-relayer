@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+// Entity decorators capture the subgraph schemas at import time.
+import { appConfig } from './utils/config';
+import { gracefulShutdown } from './utils/gracefulShutdown';
 import { ContractAddresses } from './types/types';
 import { TransactionService } from './transaction/transaction.service';
 import { TransactionRepository } from './database/transaction.repository';
@@ -7,24 +10,15 @@ import { ethers } from 'ethers';
 import * as viaEthers from 'via-ethers';
 import { DepositExecutedRepository } from './database/depositExecuted.repository';
 import { MessageWithdrawalExecutedRepository } from './database/messageWithdrawalExecuted.repository';
-import { L1MessageSentRepository } from './database/l1MessageSent.repository';
-import { L2MessageSentRepository } from './database/l2MessageSent.repository';
+import { MessageSentRepository } from './database/messageSent.repository';
+import { L1MessageSent, L2MessageSent } from './entities';
 import { VaultControllerTransactionRepository } from './database/vaultControllerTransaction.repository';
 import { relayerDataSource, graphDataSource } from './database/typeorm.config';
 import { ProviderFactory } from './utils/providerFactory';
 import { rpcErrorFields } from './utils/failoverProvider';
-import { appConfig } from './utils/config';
-import {
-  IL1MessageSentRepository,
-  IMessageWithdrawalExecutedRepository,
-  IWithdrawalStateUpdatedRepository,
-} from './database/interfaces';
-import {
-  GraphQLClient,
-  L1MessageSentGraphQLRepository,
-  MessageWithdrawalExecutedGraphQLRepository,
-  WithdrawalStateUpdatedGraphQLRepository,
-} from './graphql';
+import { MessageSentSource, WithdrawalSource, WithdrawalStateSource } from './database/interfaces';
+import { GraphQLClient } from './graphql/graphqlClient';
+import { SubgraphRepository } from './graphql/subgraph.repository';
 
 async function main() {
   log.info('🚀 Blockchain Bridge Monitor - Bridge Events (with Failover Providers)');
@@ -34,22 +28,11 @@ async function main() {
   log.info('📋 Configuration validation: ✅ All required variables present and valid');
 
   let transactionService: TransactionService | null = null;
-  let transactionRepository: TransactionRepository | null = null;
-  let depositExecutedRepository: DepositExecutedRepository | null = null;
-  let messageWithdrawalExecutedRepository: IMessageWithdrawalExecutedRepository | null = null;
-  let l1MessageSentRepository: IL1MessageSentRepository | null = null;
-  let l2MessageSentRepository: L2MessageSentRepository | null = null;
-  let vaultControllerTransactionRepository: VaultControllerTransactionRepository | null = null;
-  let withdrawalStateUpdatedRepository: IWithdrawalStateUpdatedRepository | null = null;
-  let ethProvider: ethers.Provider | null = null;
-  let viaProvider: viaEthers.Provider | null = null;
-  let graphqlClient: GraphQLClient | null = null;
-
   try {
     log.info('🔄 Creating failover providers...');
 
     // ETH Provider with failover
-    ethProvider = ProviderFactory.createFromConfig({
+    const ethProvider = ProviderFactory.createFromConfig({
       primary: appConfig.ethUrl,
       fallbacks: appConfig.ethFallbackUrls,
       name: 'ETH-Provider',
@@ -59,7 +42,7 @@ async function main() {
     });
 
     // Via Provider - use viaEthers.Provider for proper L2 transaction support
-    viaProvider = new viaEthers.Provider(appConfig.viaUrl);
+    const viaProvider = new viaEthers.Provider(appConfig.viaUrl);
 
     log.info('🔍 Testing provider connectivity...');
 
@@ -87,35 +70,6 @@ async function main() {
     }
     log.info('✅ Relayer database connected');
 
-    // Initialize graph DataSource for L2 (and L1 if not using The Graph API)
-    if (appConfig.useTheGraphForL1) {
-      log.info('📊 Using The Graph API for L1 data');
-
-      // Create GraphQL client for L1 data
-      graphqlClient = new GraphQLClient({
-        endpoint: appConfig.theGraphL1Endpoint!,
-        apiKey: appConfig.theGraphApiKey,
-        retryAttempts: appConfig.theGraphRetryAttempts,
-        retryDelay: appConfig.theGraphRetryDelay,
-        requestTimeout: appConfig.theGraphRequestTimeout,
-      });
-
-      // Create GraphQL-based repositories for L1
-      l1MessageSentRepository = new L1MessageSentGraphQLRepository(graphqlClient);
-      messageWithdrawalExecutedRepository = new MessageWithdrawalExecutedGraphQLRepository(
-        graphqlClient
-      );
-      withdrawalStateUpdatedRepository = new WithdrawalStateUpdatedGraphQLRepository(graphqlClient);
-
-      // Connect GraphQL repositories (lightweight, just marks as connected)
-      await l1MessageSentRepository.connect();
-      await messageWithdrawalExecutedRepository.connect();
-      await withdrawalStateUpdatedRepository.connect();
-      log.info('✅ GraphQL repositories for L1 initialized');
-    }
-
-    // Initialize graph DataSource for L2 data (always needed)
-    // Also initialize for L1 if not using The Graph API
     log.info('🔄 Connecting to graph database...');
     if (appConfig.isGraphDatabaseSeparate()) {
       log.info('📊 Graph database is configured separately');
@@ -127,29 +81,41 @@ async function main() {
     }
     log.info('✅ Graph database connected');
 
-    // Initialize database repositories
-    transactionRepository = new TransactionRepository();
-    depositExecutedRepository = new DepositExecutedRepository();
-    l2MessageSentRepository = new L2MessageSentRepository();
-    vaultControllerTransactionRepository = new VaultControllerTransactionRepository();
+    const transactionRepository = new TransactionRepository();
+    const depositExecutedRepository = new DepositExecutedRepository();
+    const l2MessageSentRepository = new MessageSentRepository(L2MessageSent);
+    const vaultControllerTransactionRepository = new VaultControllerTransactionRepository();
 
-    // If not using The Graph for L1, create TypeORM repositories
-    if (!appConfig.useTheGraphForL1) {
-      l1MessageSentRepository = new L1MessageSentRepository();
-      messageWithdrawalExecutedRepository = new MessageWithdrawalExecutedRepository();
-      withdrawalStateUpdatedRepository = vaultControllerTransactionRepository;
-    }
-
-    // Connect all repositories (they will use their respective pre-initialized DataSources)
     await transactionRepository.connect();
     await depositExecutedRepository.connect();
     await l2MessageSentRepository.connect();
     await vaultControllerTransactionRepository.connect();
 
-    // Connect TypeORM L1 repositories if not using The Graph
-    if (!appConfig.useTheGraphForL1) {
-      await (l1MessageSentRepository as L1MessageSentRepository).connect();
-      await (messageWithdrawalExecutedRepository as MessageWithdrawalExecutedRepository).connect();
+    let l1MessageSentRepository: MessageSentSource;
+    let messageWithdrawalExecutedRepository: WithdrawalSource;
+    let withdrawalStateUpdatedRepository: WithdrawalStateSource;
+    if (appConfig.useTheGraphForL1) {
+      log.info('📊 Using The Graph API for L1 data');
+      const subgraph = new SubgraphRepository(
+        new GraphQLClient({
+          endpoint: appConfig.theGraphL1Endpoint!,
+          apiKey: appConfig.theGraphApiKey,
+          retryAttempts: appConfig.theGraphRetryAttempts,
+          retryDelay: appConfig.theGraphRetryDelay,
+          requestTimeout: appConfig.theGraphRequestTimeout,
+        })
+      );
+      l1MessageSentRepository = subgraph;
+      messageWithdrawalExecutedRepository = subgraph;
+      withdrawalStateUpdatedRepository = subgraph;
+    } else {
+      const messages = new MessageSentRepository(L1MessageSent);
+      const withdrawals = new MessageWithdrawalExecutedRepository();
+      await messages.connect();
+      await withdrawals.connect();
+      l1MessageSentRepository = messages;
+      messageWithdrawalExecutedRepository = withdrawals;
+      withdrawalStateUpdatedRepository = vaultControllerTransactionRepository;
     }
     log.info('✅ All repository connections established');
 
@@ -161,19 +127,6 @@ async function main() {
         l1BridgeMessageManager: appConfig.l1BridgeMessageManagerAddress,
         l2BridgeMessageManager: appConfig.l2BridgeMessageManagerAddress,
       };
-
-      // Verify all repositories are initialized
-      if (
-        !transactionRepository ||
-        !depositExecutedRepository ||
-        !messageWithdrawalExecutedRepository ||
-        !l1MessageSentRepository ||
-        !l2MessageSentRepository ||
-        !vaultControllerTransactionRepository ||
-        !withdrawalStateUpdatedRepository
-      ) {
-        throw new Error('Failed to initialize all required repositories');
-      }
 
       transactionService = new TransactionService(
         ethProvider,
@@ -189,7 +142,7 @@ async function main() {
         Number(appConfig.workerPollingInterval)
       );
 
-      await transactionService.startWorkers();
+      transactionService.startWorkers();
       log.info('✅ Transaction Service started successfully with failover capabilities');
     } else {
       log.warn('⚠️  Transaction Service not started - missing bridge addresses');
@@ -202,59 +155,27 @@ async function main() {
       process.exit(1);
     }
 
-    // Set up graceful shutdown with guard to prevent double execution
-    let isShuttingDown = false;
-    const gracefulShutdown = async (signal: string) => {
-      if (isShuttingDown) {
-        log.info(`📴 Shutdown already in progress, ignoring ${signal}...`);
-        return;
-      }
-      isShuttingDown = true;
-      log.info(`📴 Received ${signal}. Starting graceful shutdown...`);
-
-      try {
-        if (transactionService) {
-          log.info('🔄 Stopping Transaction Service...');
-          await transactionService.stopWorkers();
-          log.info('✅ Transaction Service stopped');
-        }
-
-        // Close relayer DataSource (handles all relayer repositories)
-        if (relayerDataSource.isInitialized) {
-          log.info('🔄 Closing relayer database connection...');
-          await relayerDataSource.destroy();
-          log.info('✅ Relayer database connection closed');
-        }
-
-        // Close graph DataSource (handles all graph repositories)
-        if (graphDataSource.isInitialized) {
-          log.info('🔄 Closing graph database connection...');
-          await graphDataSource.destroy();
-          log.info('✅ Graph database connection closed');
-        }
-
-        log.info('✅ Graceful shutdown completed');
-        process.exit(0);
-      } catch (error) {
-        log.error('❌ Error during graceful shutdown:', error);
-        process.exit(1);
-      }
-    };
+    const shutdown = gracefulShutdown(
+      async () => (transactionService ? transactionService.stopWorkers() : true),
+      [relayerDataSource, graphDataSource].map((source) => async () => {
+        if (source.isInitialized) await source.destroy();
+      })
+    );
 
     // Handle shutdown signals
-    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-    process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-    process.on('SIGHUP', () => gracefulShutdown('SIGHUP'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGHUP', () => shutdown('SIGHUP'));
 
     // Handle uncaught exceptions
     process.on('uncaughtException', (error) => {
       log.error('❌ Uncaught Exception:', error);
-      gracefulShutdown('uncaughtException');
+      void shutdown('uncaughtException');
     });
 
     process.on('unhandledRejection', (reason, promise) => {
       log.error('❌ Unhandled Rejection at:', { promise, reason });
-      gracefulShutdown('unhandledRejection');
+      void shutdown('unhandledRejection');
     });
 
     log.info('🎯 Bridge Monitor is running with failover providers...');

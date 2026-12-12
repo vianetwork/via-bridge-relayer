@@ -146,56 +146,19 @@ npm run dev:watch
 
 ## How It Works
 
-### Bridge Transaction Flow
+### Relay and confirmation
 
-The Via Bridge Relayer facilitates cross-chain token transfers between Ethereum and Via networks through a systematic monitoring and processing flow:
+1. Read `MessageSent` events in block and ID order. Start at the latest recorded origin block, including all its IDs, or the configured start if higher. Page past known hashes. An Ethereum probe with no new hashes needs no RPC head. After a head read, start again at the inclusive block and apply the configured depth.
+2. Check the destination message manager. A failed check defers the batch. Skip delivered messages. Sign the destination call and commit a Pending row with both transaction hashes before broadcasting. A competing claim or failed write cannot send.
+3. For deposits and withdrawals, page through Pending rows for that origin by ID and look up their execution hashes. Read the destination head only for an indexed match above the start height. Check the index again and enforce confirmation depth. Finalize only rows that are still Pending. A later execution cannot hide an earlier or same-block match.
 
-#### 1. **Event Loading from Subgraph**
+Pending means the relayer has committed a signed attempt. If the first broadcast returns `INSUFFICIENT_FUNDS`, the relayer removes only the still-Pending row matching both hashes and stops the batch. The next poll rediscovers the message and checks delivery again before signing. Later blocks cannot advance the cursor past the rejection in that batch.
 
-```
-Subgraph indexes MessageSent events from bridge contracts
-    ↓
-Relayer queries subgraph database for new events
-    ↓
-Events are filtered by block number (with confirmations)
-    ↓
-Events are processed in order
-```
+The Ethereum failover provider retries the same signed bytes. A lost response, an HTTP 429, a nonce conflict or another uncertain result keeps the row Pending: ethers does not resend a throttled request, so every attempt is counted. A later low-balance reply still allows the remaining retries. Discovery skips recorded source hashes. A crash before broadcast or a failed claim release can also leave a Pending row. The stale worker marks a missing or reverted receipt Failed after the configured timeout. Check the destination hash and message state before intervention.
 
-#### 2. **Transaction Processing**
+Run one relayer process per signing key and per relayer database. The relayer serializes nonce selection and submission within a process, including Ethereum vault updates. Independent processes coordinate neither nonces nor discovery: a released claim can be skipped when another process has already claimed a later block.
 
-```
-BridgeInitiatedHandler picks up MessageSent events
-    ↓
-Checks if transaction already exists in database
-    ↓
-Calls receiveMessage() on destination bridge contract
-    ↓
-Creates transaction record with PENDING status
-```
-
-#### 3. **Finalization Monitoring**
-
-```
-BridgeFinalizeHandler queries for executed events
-    ↓
-Matches executed events to pending transactions
-    ↓
-Updates transaction status to FINALIZED
-```
-
-### Transaction Status Flow
-
-```
-NEW → PENDING → FINALIZED
-         ↓
-       FAILED
-```
-
-- **NEW**: Event detected but not yet processed
-- **PENDING**: Transaction sent to destination chain, awaiting confirmation
-- **FINALIZED**: Transaction confirmed on destination chain
-- **FAILED**: Transaction failed during processing
+On shutdown, the relayer gives workers up to `SHUTDOWN_TIMEOUT` milliseconds to finish, 30000 by default. If the deadline expires, it logs a warning and proceeds to close both database connections. It exits nonzero when a worker failed or the shutdown followed an uncaught error.
 
 ### Detailed Flow Diagram
 
@@ -212,9 +175,9 @@ NEW → PENDING → FINALIZED
 │        BridgeInitiatedHandler           │
 │  ┌─────────────────────────────────────┐│
 │  │  - Query events from subgraph       ││
-│  │  - Check for duplicates             ││
-│  │  - Send to destination chain        ││
-│  │  - Record in transactions table     ││
+│  │  - Check source and delivery state  ││
+│  │  - Sign and commit Pending row      ││
+│  │  - Broadcast the signed transaction ││
 │  └─────────────────────────────────────┘│
 └─────────────────────────────────────────┘
          │
@@ -241,31 +204,13 @@ NEW → PENDING → FINALIZED
 └─────────────────────────────────────────┘
 ```
 
-### Key Features
-
-- **Subgraph-based Event Detection**: Events are loaded from indexed subgraph data for reliability
-- **Duplicate Prevention**: Transactions are checked by hash before processing
-- **Block Confirmation**: Events are only processed after sufficient block confirmations
-- **Status Tracking**: Complete visibility into transaction processing status
-- **Cross-Chain Coordination**: Ensures both chains are synchronized during bridge operations
-
 ## Architecture
 
 ### Core Components
 
-1. **Transaction Service** (`transaction/`): Manages worker threads for processing bridge transactions
-2. **Transaction Processor** (`transaction.processor.ts`): Orchestrates handler creation and batch processing
-3. **Handlers** (`transaction/handlers/`):
-   - `BridgeInitiatedHandler`: Processes new bridge initiation events
-   - `BridgeSendFinalizeHandler`: Handles sending finalization transactions
-   - `BridgeFinalizeHandler`: Monitors and updates finalized transactions
-4. **Database Layer** (`database/`): TypeORM-based data persistence
-5. **Repositories**:
-   - `TransactionRepository`: Main transaction records
-   - `L1MessageSentRepository`: L1 subgraph MessageSent events
-   - `L2MessageSentRepository`: L2 subgraph MessageSent events
-   - `DepositExecutedRepository`: L2 DepositExecuted events
-   - `MessageWithdrawalExecutedRepository`: L1 MessageWithdrawalExecuted events
+- `TransactionService` runs three Ethereum-origin workers and seven Via-origin workers. Each `TransactionProcessor` runs one handler and defers the next poll on failure.
+- `BridgeInitiatedHandler` discovers and submits messages. `BridgeFinalizeHandler` reconciles confirmed executions. `StalePendingTransactionHandler` checks receipts for overdue attempts.
+- `TransactionRepository` stores relay attempts. `MessageSentRepository` reads either local subgraph. `DepositExecutedRepository` and `MessageWithdrawalExecutedRepository` read local executions. `SubgraphRepository` provides the optional GraphQL reads for Ethereum.
 
 ### Database Schema
 
@@ -352,6 +297,7 @@ npm ci --ignore-scripts
 npm run build
 npm run format:check   # npm run format rewrites files with Oxfmt
 npm run konsistent     # class exports named after their file, re-exports only in the listed index files
+npm test
 npm run check:dupes    # jscpd: copies of 5+ lines and 50 tokens in src, contract ABIs excluded
 ```
 

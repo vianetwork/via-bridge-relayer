@@ -96,7 +96,12 @@ export class FailoverProvider extends ethers.AbstractProvider {
   }
 
   private createProvider(url: string, network?: ethers.Network) {
-    const provider = new ethers.JsonRpcProvider(url, network, { staticNetwork: network ?? true });
+    const request = new ethers.FetchRequest(url);
+    // Ethers would resend a throttled broadcast unseen, so this loop owns every retry and its count.
+    request.retryFunc = async () => false;
+    const provider = new ethers.JsonRpcProvider(request, network, {
+      staticNetwork: network ?? true,
+    });
     provider.pollingInterval = 12000;
     return provider;
   }
@@ -134,10 +139,10 @@ export class FailoverProvider extends ethers.AbstractProvider {
    * Execute a provider method with automatic failover
    */
   private async executeWithFailover<T>(
-    methodName: string,
-    method: (provider: ethers.JsonRpcProvider) => Promise<T>
+    method: keyof ethers.JsonRpcProvider,
+    run: () => Promise<T>
   ): Promise<T> {
-    let failure;
+    let previousFailure;
 
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
       const index = this.currentProviderIndex;
@@ -150,19 +155,26 @@ export class FailoverProvider extends ethers.AbstractProvider {
         });
 
         // Race between the actual request and timeout
-        const result = await Promise.race([method(this.currentProvider), timeoutPromise]);
+        const result = await Promise.race([run(), timeoutPromise]);
 
         // Mark provider as healthy on success
         this.healthStatus[index] = true;
 
         return result;
       } catch (error) {
-        failure = { ...rpcErrorFields(error), method: methodName, index, attempt: attempt + 1 };
-        log.warn(`${this.name}: RPC request failed`, failure);
+        const fields = { ...rpcErrorFields(error), method, index, attempt: attempt + 1 };
+        log.warn(`${this.name}: RPC request failed`, fields);
+        const broadcast = method === 'broadcastTransaction';
+        const lowBalance = broadcast && fields.code === 'INSUFFICIENT_FUNDS';
+        if (lowBalance && attempt === 0) {
+          throw Object.assign(new Error('Broadcast failed'), fields);
+        }
+        // A later rejection cannot rule out acceptance of the first broadcast.
+        if (!broadcast || attempt === 0) previousFailure = fields;
 
         const switched =
           this.autoFailover &&
-          this.isNetworkError(error) &&
+          (lowBalance || this.isNetworkError(error)) &&
           index === this.currentProviderIndex &&
           this.switchToNextProvider();
         if (!switched && attempt < this.maxRetries - 1) {
@@ -172,19 +184,17 @@ export class FailoverProvider extends ethers.AbstractProvider {
     }
 
     throw Object.assign(
-      new Error(`${this.name}: ${methodName} failed after ${this.maxRetries} attempts`),
-      failure
+      new Error(`${this.name}: ${method} failed after ${this.maxRetries} attempts`),
+      previousFailure
     );
   }
 
   /**
    * Check if an error is a network/connection error that should trigger failover
    */
-  private isNetworkError(error: any): boolean {
-    if (!error) return false;
-
-    const errorMessage = error.message?.toLowerCase() || '';
-    const errorCode = error.code;
+  private isNetworkError(error: unknown): boolean {
+    const { message, code } = (error ?? {}) as { message?: unknown; code?: unknown };
+    const errorMessage = typeof message === 'string' ? message.toLowerCase() : '';
 
     // Network related errors
     const networkErrors = [
@@ -208,10 +218,10 @@ export class FailoverProvider extends ethers.AbstractProvider {
 
     return (
       networkErrors.some((errText) => errorMessage.includes(errText)) ||
-      failoverCodes.includes(errorCode) ||
-      errorCode === 'TIMEOUT' ||
-      errorCode === 'NETWORK_ERROR' ||
-      errorCode === 'SERVER_ERROR'
+      (typeof code === 'number' && failoverCodes.includes(code)) ||
+      code === 'TIMEOUT' ||
+      code === 'NETWORK_ERROR' ||
+      code === 'SERVER_ERROR'
     );
   }
 
@@ -225,38 +235,40 @@ export class FailoverProvider extends ethers.AbstractProvider {
   // Override key ethers.Provider methods to use failover logic
 
   async getBlockNumber(): Promise<number> {
-    return this.executeWithFailover('getBlockNumber', (provider) => provider.getBlockNumber());
+    return this.executeWithFailover('getBlockNumber', () => this.currentProvider.getBlockNumber());
   }
 
   async getBlock(
     blockHashOrBlockTag: string | number,
     prefetchTxs?: boolean
   ): Promise<ethers.Block | null> {
-    return this.executeWithFailover('getBlock', (provider) =>
-      provider.getBlock(blockHashOrBlockTag, prefetchTxs)
+    return this.executeWithFailover('getBlock', () =>
+      this.currentProvider.getBlock(blockHashOrBlockTag, prefetchTxs)
     );
   }
 
   async getTransaction(txHash: string): Promise<ethers.TransactionResponse | null> {
-    return this.executeWithFailover('getTransaction', (provider) =>
-      provider.getTransaction(txHash)
+    return this.executeWithFailover('getTransaction', () =>
+      this.currentProvider.getTransaction(txHash)
     );
   }
 
   async getTransactionReceipt(txHash: string): Promise<ethers.TransactionReceipt | null> {
-    return this.executeWithFailover('getTransactionReceipt', (provider) =>
-      provider.getTransactionReceipt(txHash)
+    return this.executeWithFailover('getTransactionReceipt', () =>
+      this.currentProvider.getTransactionReceipt(txHash)
     );
   }
 
   async getBalance(address: string, blockTag?: ethers.BlockTag): Promise<bigint> {
-    return this.executeWithFailover('getBalance', (provider) =>
-      provider.getBalance(address, blockTag)
+    return this.executeWithFailover('getBalance', () =>
+      this.currentProvider.getBalance(address, blockTag)
     );
   }
 
   async getCode(address: string, blockTag?: ethers.BlockTag): Promise<string> {
-    return this.executeWithFailover('getCode', (provider) => provider.getCode(address, blockTag));
+    return this.executeWithFailover('getCode', () =>
+      this.currentProvider.getCode(address, blockTag)
+    );
   }
 
   async getStorage(
@@ -264,8 +276,8 @@ export class FailoverProvider extends ethers.AbstractProvider {
     position: ethers.BigNumberish,
     blockTag?: ethers.BlockTag
   ): Promise<string> {
-    return this.executeWithFailover('getStorage', (provider) =>
-      provider.getStorage(address, position, blockTag)
+    return this.executeWithFailover('getStorage', () =>
+      this.currentProvider.getStorage(address, position, blockTag)
     );
   }
 
@@ -279,34 +291,36 @@ export class FailoverProvider extends ethers.AbstractProvider {
 
   async call(transaction: ethers.TransactionRequest, blockTag?: ethers.BlockTag): Promise<string> {
     const txRequest = blockTag ? { ...transaction, blockTag } : transaction;
-    return this.executeWithFailover('call', (provider) => provider.call(txRequest));
+    return this.executeWithFailover('call', () => this.currentProvider.call(txRequest));
   }
 
   async estimateGas(transaction: ethers.TransactionRequest): Promise<bigint> {
-    return this.executeWithFailover('estimateGas', (provider) => provider.estimateGas(transaction));
+    return this.executeWithFailover('estimateGas', () =>
+      this.currentProvider.estimateGas(transaction)
+    );
   }
 
   async broadcastTransaction(signedTransaction: string): Promise<ethers.TransactionResponse> {
-    return this.executeWithFailover('broadcastTransaction', (provider) =>
-      provider.broadcastTransaction(signedTransaction)
+    return this.executeWithFailover('broadcastTransaction', () =>
+      this.currentProvider.broadcastTransaction(signedTransaction)
     );
   }
 
   async getLogs(filter: ethers.Filter | ethers.FilterByBlockHash): Promise<ethers.Log[]> {
-    return this.executeWithFailover('getLogs', (provider) => provider.getLogs(filter));
+    return this.executeWithFailover('getLogs', () => this.currentProvider.getLogs(filter));
   }
 
   async getNetwork(): Promise<ethers.Network> {
-    return this.executeWithFailover('getNetwork', (provider) => provider.getNetwork());
+    return this.executeWithFailover('getNetwork', () => this.currentProvider.getNetwork());
   }
 
   async getFeeData(): Promise<ethers.FeeData> {
-    return this.executeWithFailover('getFeeData', (provider) => provider.getFeeData());
+    return this.executeWithFailover('getFeeData', () => this.currentProvider.getFeeData());
   }
 
   async getTransactionCount(address: string, blockTag?: ethers.BlockTag): Promise<number> {
-    return this.executeWithFailover('getTransactionCount', (provider) =>
-      provider.getTransactionCount(address, blockTag)
+    return this.executeWithFailover('getTransactionCount', () =>
+      this.currentProvider.getTransactionCount(address, blockTag)
     );
   }
 
@@ -331,7 +345,7 @@ export class FailoverProvider extends ethers.AbstractProvider {
 
   // Make it compatible with contract creation and wallet connection
   async _detectNetwork(): Promise<ethers.Network> {
-    return this.executeWithFailover('_detectNetwork', (provider) => provider._detectNetwork());
+    return this.executeWithFailover('_detectNetwork', () => this.currentProvider._detectNetwork());
   }
 
   async detectNetwork(): Promise<ethers.Network> {
@@ -339,7 +353,7 @@ export class FailoverProvider extends ethers.AbstractProvider {
   }
 
   // Method to perform a custom RPC call
-  async send(method: string, params: Array<any>): Promise<any> {
-    return this.executeWithFailover('send', (provider) => provider.send(method, params));
+  async send(method: string, params: unknown[]) {
+    return this.executeWithFailover('send', () => this.currentProvider.send(method, params));
   }
 }

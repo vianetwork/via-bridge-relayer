@@ -1,56 +1,42 @@
 import { ethers } from 'ethers';
-// Mock config
+import { NonceWalletManager } from '../../src/transaction/nonceWallet';
+
 jest.mock('../../src/utils/config', () => ({
-  appConfig: {
-    ethWaitBlockConfirmations: 12,
-    viaWaitBlockConfirmations: 6,
-    transactionBatchSize: 10,
-    ethBridgeInitiatedEvent: 'BridgeInitiated',
-    viaBridgeInitiatedEvent: 'BridgeInitiated',
-    ethereumBridgeAddress: '0x1234567890123456789012345678901234567890',
-    viaBridgeAddress: '0x1234567890123456789012345678901234567891',
-    ethUrl: 'http://eth',
-    viaUrl: 'http://via',
-    relayerPrivateKey: '0x0123456789012345678901234567890123456789012345678901234567890123',
-  },
+  appConfig: { relayerPrivateKey: process.env.RELAYER_PRIVATE_KEY },
 }));
 
-import { NonceWallet, NonceWalletManager } from '../../src/transaction/nonceWallet';
+test('workers on the same chain and provider share the same signer', () => {
+  const manager = NonceWalletManager.getInstance();
+  const provider = { getNetwork: async () => ({ chainId: 270n }) } as any;
+  const eth = manager.getL1Wallet(provider);
+  const via = manager.getL2Wallet(provider);
+  expect(manager.getL1Wallet(provider)).toBe(eth);
+  expect(manager.getL2Wallet(provider)).toBe(via);
+  expect(manager.getL1Wallet({} as any)).not.toBe(eth);
+  expect(manager.getL2Wallet({ ...provider })).not.toBe(via);
+});
 
-describe('NonceWallet and NonceWalletManager', () => {
-  const providerA = { getTransactionCount: jest.fn(), _isProvider: true } as any as ethers.Provider;
-  const providerB = { getTransactionCount: jest.fn(), _isProvider: true } as any as ethers.Provider;
-
-  beforeEach(() => {
-    process.env.RELAYER_PRIVATE_KEY = '0x'.padEnd(66, '1');
-  });
-
-  test('NonceWallet getNonce runs through mutex', async () => {
-    const wallet = new NonceWallet(process.env.RELAYER_PRIVATE_KEY!, providerA);
-    const spy = jest.spyOn(ethers.Wallet.prototype, 'getNonce').mockResolvedValue(42);
-    const [a, b] = await Promise.all([wallet.getNonce(), wallet.getNonce()]);
-    expect(a).toBe(42);
-    expect(b).toBe(42);
-    expect(spy).toHaveBeenCalledTimes(2);
-  });
-
-  test('NonceWalletManager caches per provider and refreshes on provider change', () => {
-    const mgr = NonceWalletManager.getInstance();
-
-    const w1 = mgr.getOriginWallet(providerA);
-    const w2 = mgr.getOriginWallet(providerA);
-    expect(w1).toBe(w2);
-
-    const w3 = mgr.getDestinationWallet(providerB);
-    const w4 = mgr.getDestinationWallet(providerB);
-    expect(w3).toBe(w4);
-
-    const providerC = { _isProvider: true } as any as ethers.Provider;
-    const w5 = mgr.getOriginWallet(providerC);
-    expect(w5).not.toBe(w1);
-
-    const providerD = { _isProvider: true } as any as ethers.Provider;
-    const w6 = mgr.getDestinationWallet(providerD);
-    expect(w6).not.toBe(w3);
-  });
+test('overlapping vault submissions use fresh pending nonces and respect an explicit nonce', async () => {
+  const nonces: number[] = [];
+  const provider = {
+    getNetwork: async () => ({ chainId: 1n }),
+    getTransactionCount: async () => 7,
+    getFeeData: async () => new ethers.FeeData(1n, null, null),
+    send: jest.fn(async () => ethers.toQuantity(7 + nonces.length)),
+    broadcastTransaction: async (bytes: string) => {
+      const tx = ethers.Transaction.from(bytes);
+      nonces.push(tx.nonce);
+      return tx;
+    },
+  };
+  const wallet = NonceWalletManager.getInstance().getL1Wallet(provider as any);
+  const tx = { to: ethers.ZeroAddress, gasLimit: 21000n, gasPrice: 1n, type: 0 };
+  await Promise.all([wallet.sendTransaction(tx), wallet.sendTransaction(tx)]);
+  await wallet.sendTransaction({ ...tx, nonce: 0 });
+  expect(nonces).toEqual([7, 8, 0]);
+  expect(provider.send).toHaveBeenCalledTimes(2);
+  expect(provider.send).toHaveBeenCalledWith('eth_getTransactionCount', [
+    wallet.address,
+    'pending',
+  ]);
 });

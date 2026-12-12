@@ -11,6 +11,10 @@ jest.mock('ethers', () => ({
   ethers: {
     AbstractProvider: class AbstractProvider {},
     JsonRpcProvider: jest.fn(),
+    FetchRequest: class {
+      constructor(readonly url: string) {}
+      setThrottleParams() {}
+    },
   },
 }));
 
@@ -32,7 +36,7 @@ describe('FailoverProvider', () => {
 
     // Reset mock implementations
     mockProviders = [];
-    (ethers.JsonRpcProvider as jest.Mock).mockImplementation((url) => {
+    (ethers.JsonRpcProvider as jest.Mock).mockImplementation(({ url }) => {
       const provider = {
         url,
         _network: { chainId: 1n },
@@ -83,9 +87,13 @@ describe('FailoverProvider', () => {
     it('only constructs the primary until failover', () => {
       new FailoverProvider(config);
       expect(ethers.JsonRpcProvider).toHaveBeenCalledTimes(1);
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(config.rpcUrls[0], undefined, {
-        staticNetwork: true,
-      });
+      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ url: config.rpcUrls[0] }),
+        undefined,
+        {
+          staticNetwork: true,
+        }
+      );
       expect(mockProviders[0].pollingInterval).toBe(12000);
     });
   });
@@ -126,9 +134,13 @@ describe('FailoverProvider', () => {
       expect(mockProviders[0].getBlockNumber).toHaveBeenCalledTimes(1);
       expect(mockProviders[1].getBlockNumber).toHaveBeenCalledTimes(1);
       const network = mockProviders[0]._network;
-      expect(ethers.JsonRpcProvider).toHaveBeenLastCalledWith(config.rpcUrls[1], network, {
-        staticNetwork: network,
-      });
+      expect(ethers.JsonRpcProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ url: config.rpcUrls[1] }),
+        network,
+        {
+          staticNetwork: network,
+        }
+      );
       expect(mockProviders[1].pollingInterval).toBe(12000);
     });
 
@@ -156,6 +168,48 @@ describe('FailoverProvider', () => {
       expect(rpcErrorFields({ code: 'marker', shortMessage: 'marker' })).toEqual({
         code: 'UNKNOWN_ERROR',
       });
+    });
+
+    it('returns a definite low-balance rejection to the worker without rebroadcasting', async () => {
+      const provider = new FailoverProvider({ ...config, retryDelay: 1 });
+      const broadcast = mockProviders[0].broadcastTransaction;
+      broadcast.mockRejectedValueOnce({ code: 'INSUFFICIENT_FUNDS' });
+      await expect(provider.broadcastTransaction('signed')).rejects.toMatchObject({
+        code: 'INSUFFICIENT_FUNDS',
+        attempt: 1,
+      });
+      expect(broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it('a later rejection cannot rule out acceptance of a timed-out broadcast', async () => {
+      const provider = new FailoverProvider({
+        ...config,
+        rpcUrls: [config.rpcUrls[0]],
+        retryDelay: 1,
+      });
+      mockProviders[0].broadcastTransaction
+        .mockRejectedValueOnce({ code: 'TIMEOUT' })
+        .mockRejectedValue({ code: 'INSUFFICIENT_FUNDS' });
+      await expect(provider.broadcastTransaction('signed')).rejects.toMatchObject({
+        code: 'TIMEOUT',
+        attempt: 1,
+      });
+      expect(mockProviders[0].broadcastTransaction).toHaveBeenCalledTimes(3);
+    });
+
+    it('sends identical bytes to a third endpoint after a timeout and a low-balance reply', async () => {
+      const send = jest
+        .fn()
+        .mockRejectedValueOnce({ code: 'TIMEOUT' })
+        .mockRejectedValueOnce({ code: 'INSUFFICIENT_FUNDS' })
+        .mockResolvedValueOnce({ hash: '0x456' });
+      (ethers.JsonRpcProvider as jest.Mock).mockImplementation(({ url }) => ({
+        _network: { chainId: 1n },
+        broadcastTransaction: (signed: string) => send(url, signed),
+      }));
+      const provider = new FailoverProvider(config);
+      await expect(provider.broadcastTransaction('signed')).resolves.toEqual({ hash: '0x456' });
+      expect(send.mock.calls).toEqual(config.rpcUrls.map((url) => [url, 'signed']));
     });
 
     it('retries a single endpoint without logging remote text', async () => {
@@ -243,6 +297,7 @@ describe('FailoverProvider', () => {
         new Error('Validation error'),
         { code: 400, message: 'Bad request' },
         { code: 401, message: 'Unauthorized' },
+        { code: 'UNKNOWN_ERROR', message: 0 },
       ];
 
       nonNetworkErrors.forEach((error) => {

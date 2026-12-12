@@ -5,7 +5,6 @@ describe('database index exports', () => {
     expect(dbIndex).toHaveProperty('TransactionRepository');
     expect(dbIndex).toHaveProperty('DepositExecutedRepository');
     expect(dbIndex).toHaveProperty('MessageWithdrawalExecutedRepository');
-    expect(dbIndex).toHaveProperty('L1MessageSentRepository');
-    expect(dbIndex).toHaveProperty('L2MessageSentRepository');
+    expect(dbIndex).toHaveProperty('MessageSentRepository');
   });
 });

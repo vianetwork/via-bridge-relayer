@@ -1,6 +1,6 @@
 import winston, { format, transports, Logform } from 'winston';
 import { displayUrl } from './displayUrl';
-import { existsSync, mkdirSync } from 'fs';
+import { mkdirSync } from 'fs';
 
 const { NODE_ENV, LOG_LEVEL } = process.env;
 
@@ -76,13 +76,11 @@ const loggerFormatters: Logform.Format[] = [
       }),
 ];
 
-// Create logs directory if it doesn't exist
-if (!existsSync('logs')) {
-  mkdirSync('logs');
-}
+mkdirSync('logs', { recursive: true });
 
 const logger = winston.createLogger({
-  level: LOG_LEVEL || defaultLogLevel,
+  // Config accepts trace, which Winston calls silly.
+  level: LOG_LEVEL === 'trace' ? 'silly' : LOG_LEVEL || defaultLogLevel,
   format: format.combine(redactUrls(), format.ms()),
   transports: [
     new transports.Console({

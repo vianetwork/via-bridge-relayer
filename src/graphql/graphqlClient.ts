@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import logger from '../utils/logger';
 
 export interface GraphQLClientConfig {
@@ -8,127 +9,136 @@ export interface GraphQLClientConfig {
   requestTimeout?: number;
 }
 
-export interface GraphQLResponse<T> {
-  data?: T;
-  errors?: Array<{
-    message: string;
-    locations?: Array<{ line: number; column: number }>;
-    path?: string[];
-  }>;
-}
+const networkCodes = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+const permanentGraphCodes = new Set([
+  'GRAPHQL_PARSE_FAILED',
+  'GRAPHQL_VALIDATION_FAILED',
+  'BAD_USER_INPUT',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+]);
+const transientGraphCodes = new Set(['INTERNAL_SERVER_ERROR', 'RATE_LIMITED']);
+
+const knownCode = (codes: ReadonlySet<string>, code?: string) =>
+  code && codes.has(code) ? code : undefined;
+
+type Category =
+  | 'Network error'
+  | 'Request timeout'
+  | 'HTTP error'
+  | 'Invalid response'
+  | 'GraphQL error';
 
 export class GraphQLClientError extends Error {
-  constructor(
-    message: string,
-    public readonly statusCode?: number,
-    public readonly graphqlErrors?: Array<{ message: string }>
-  ) {
-    super(message);
+  readonly method = 'POST';
+  attempt = 1;
+  readonly category: Category;
+  readonly statusCode?: number;
+  readonly code?: string;
+
+  constructor(category: Category, statusCode?: number, code?: string) {
+    super(code ? `${category}: ${code}` : category);
     this.name = 'GraphQLClientError';
+    this.stack = undefined;
+    this.category = category;
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+
+  get logFields() {
+    const { method, category, code, statusCode, attempt } = this;
+    return { method, category, code, statusCode, attempt };
   }
 }
 
 export class GraphQLClient {
-  private readonly endpoint: string;
-  private readonly apiKey?: string;
-  private readonly retryAttempts: number;
-  private readonly retryDelay: number;
-  private readonly requestTimeout: number;
+  private readonly config: GraphQLClientConfig;
 
   constructor(config: GraphQLClientConfig) {
-    this.endpoint = config.endpoint;
-    this.apiKey = config.apiKey;
-    this.retryAttempts = config.retryAttempts ?? 3;
-    this.retryDelay = config.retryDelay ?? 1000;
-    this.requestTimeout = config.requestTimeout ?? 30000;
+    this.config = config;
   }
 
   async query<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-    let lastError: Error | null = null;
-
-    for (let attempt = 1; attempt <= this.retryAttempts; attempt++) {
+    const { retryAttempts = 3, retryDelay = 1000 } = this.config;
+    for (let attempt = 1; ; attempt++) {
       try {
-        const result = await this.executeQuery<T>(query, variables);
-        return result;
+        return await this.executeQuery<T>(query, variables);
       } catch (error) {
-        lastError = error as Error;
-
-        if (attempt < this.retryAttempts) {
-          const delay = this.retryDelay * attempt;
-          logger.warn(
-            `GraphQL query failed (attempt ${attempt}/${this.retryAttempts}), retrying in ${delay}ms: ${lastError.message}`
-          );
-          await this.sleep(delay);
+        const failure =
+          error instanceof GraphQLClientError ? error : new GraphQLClientError('Network error');
+        failure.attempt = attempt;
+        const { code, statusCode } = failure;
+        const clientError = statusCode !== undefined && statusCode >= 400 && statusCode < 500;
+        if (
+          attempt >= retryAttempts ||
+          knownCode(permanentGraphCodes, code) ||
+          (clientError && statusCode !== 408 && statusCode !== 429)
+        ) {
+          throw failure;
         }
+        logger.warn('Retrying GraphQL query', failure.logFields);
+        await delay(retryDelay * attempt);
       }
     }
-
-    logger.error(
-      `GraphQL query failed after ${this.retryAttempts} attempts: ${lastError?.message}`
-    );
-    throw lastError;
   }
 
   private async executeQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.requestTimeout);
+    const { endpoint, apiKey, requestTimeout = 30000 } = this.config;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+    let status: number | undefined;
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-
-      if (this.apiKey) {
-        headers['Authorization'] = `Bearer ${this.apiKey}`;
-      }
-
-      const response = await fetch(this.endpoint, {
+      const response = await globalThis.fetch(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          query,
-          variables,
-        }),
-        signal: controller.signal,
+        body: JSON.stringify({ query, variables }),
+        signal: globalThis.AbortSignal.timeout(Math.trunc(requestTimeout)),
       });
-
+      if (Number.isInteger(response.status)) status = response.status;
       if (!response.ok) {
-        throw new GraphQLClientError(
-          `HTTP error: ${response.status} ${response.statusText}`,
-          response.status
-        );
+        await response.body?.cancel().catch(() => undefined);
+        throw new GraphQLClientError('HTTP error', status);
       }
 
-      const json = (await response.json()) as GraphQLResponse<T>;
-
-      if (json.errors && json.errors.length > 0) {
-        const errorMessages = json.errors.map((e) => e.message).join(', ');
-        throw new GraphQLClientError(`GraphQL errors: ${errorMessages}`, undefined, json.errors);
+      const json = (await response.json()) as {
+        data?: T;
+        errors?: { extensions?: { code?: string } }[];
+      };
+      if (Array.isArray(json?.errors) && json.errors.length) {
+        const codes = json.errors.map((error) => error?.extensions?.code);
+        const code =
+          codes.find((c) => knownCode(permanentGraphCodes, c)) ??
+          codes.find((c) => knownCode(transientGraphCodes, c));
+        throw new GraphQLClientError('GraphQL error', status, code);
       }
-
-      if (!json.data) {
-        throw new GraphQLClientError('GraphQL response missing data');
+      if (
+        !json?.data ||
+        typeof json.data !== 'object' ||
+        Array.isArray(json.data) ||
+        (json.errors && !Array.isArray(json.errors))
+      ) {
+        throw new GraphQLClientError('Invalid response', status);
       }
-
       return json.data;
     } catch (error) {
-      if (error instanceof GraphQLClientError) {
-        throw error;
-      }
-
-      if ((error as Error).name === 'AbortError') {
-        throw new GraphQLClientError(`Request timeout after ${this.requestTimeout}ms`);
-      }
-
-      // Fetch errors can include the Authorization header value.
-      const code = (error as { cause?: NodeJS.ErrnoException }).cause?.code;
-      throw new GraphQLClientError(code ? `Network error: ${code}` : 'Network error');
-    } finally {
-      clearTimeout(timeoutId);
+      if (error instanceof GraphQLClientError) throw error;
+      const { name, cause } = (error ?? {}) as { name?: string; cause?: NodeJS.ErrnoException };
+      if (name === 'TimeoutError' || name === 'AbortError')
+        throw new GraphQLClientError('Request timeout', status);
+      if (status !== undefined) throw new GraphQLClientError('Invalid response', status);
+      const code = knownCode(networkCodes, cause?.code);
+      throw new GraphQLClientError('Network error', undefined, code);
     }
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

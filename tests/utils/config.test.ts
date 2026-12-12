@@ -110,6 +110,18 @@ describe('AppConfig', () => {
     });
   });
 
+  test.each(['', '0', '1000.5', '2147483648'])('rejects SHUTDOWN_TIMEOUT %p', (value) => {
+    process.env.SHUTDOWN_TIMEOUT = value;
+    expect(() => new AppConfig()).toThrow(/SHUTDOWN_TIMEOUT/);
+  });
+
+  test('reads SHUTDOWN_TIMEOUT and defaults to 30 seconds', () => {
+    process.env.SHUTDOWN_TIMEOUT = '10000';
+    expect(new AppConfig().shutdownTimeout).toBe(10000);
+    delete process.env.SHUTDOWN_TIMEOUT;
+    expect(new AppConfig().shutdownTimeout).toBe(30000);
+  });
+
   test('should parse fallback URLs correctly', () => {
     process.env.RELAYER_PRIVATE_KEY = '0x' + '1'.repeat(64);
     process.env.ETHEREUM_BRIDGE_ADDRESS = '0x' + '2'.repeat(40);

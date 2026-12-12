@@ -81,6 +81,7 @@ export class AppConfig {
   public readonly nodeEnv: string;
   public readonly logLevel: string;
   public readonly enableFileLogging: boolean;
+  public readonly shutdownTimeout: number;
 
   // Configuration metadata
   public readonly configSource: string;
@@ -190,6 +191,7 @@ export class AppConfig {
       this.nodeEnv = this.getString('NODE_ENV', 'development');
       this.logLevel = this.getString('LOG_LEVEL', 'info');
       this.enableFileLogging = this.getBoolean('ENABLE_FILE_LOGGING', true);
+      this.shutdownTimeout = this.getNumber('SHUTDOWN_TIMEOUT', 30000);
 
       // Validate configuration
       this.validateConfiguration();
@@ -400,6 +402,14 @@ export class AppConfig {
     const validNodeEnvs = ['development', 'production', 'test'];
     if (!validNodeEnvs.includes(this.nodeEnv)) {
       throw new Error(`NODE_ENV must be one of: ${validNodeEnvs.join(', ')}`);
+    }
+
+    if (
+      !Number.isInteger(this.shutdownTimeout) ||
+      this.shutdownTimeout < 1 ||
+      this.shutdownTimeout > 2_147_483_647
+    ) {
+      throw new Error('SHUTDOWN_TIMEOUT must be whole milliseconds from 1 to 2147483647');
     }
 
     // Validate LOG_LEVEL

@@ -110,32 +110,30 @@ export class StalePendingTransactionHandler extends GlobalHandler {
 
     if (receipt === null) {
       // Transaction not found - mark as Failed (dropped/stuck)
-      logger.warn('Stale transaction not found on chain - marking as Failed', {
+      logger.warn('No receipt for stale pending transaction', {
         transactionId: transaction.id,
         txHash,
         createdAt: transaction.createdAt,
       });
 
-      await this.transactionRepository.updateStatus(
-        transaction.id as number,
+      return this.transactionRepository.updateStalePending(
+        transaction.id,
         TransactionStatus.Failed
       );
-      return true;
     }
 
     if (receipt.status === 0) {
       // Transaction failed on chain - mark as Failed
-      logger.warn('Stale transaction failed on chain - marking as Failed', {
+      logger.warn('Stale transaction reverted on chain', {
         transactionId: transaction.id,
         txHash,
         blockNumber: receipt.blockNumber,
       });
 
-      await this.transactionRepository.updateStatus(
-        transaction.id as number,
+      return this.transactionRepository.updateStalePending(
+        transaction.id,
         TransactionStatus.Failed
       );
-      return true;
     }
 
     if (receipt.status === 1) {
@@ -159,19 +157,18 @@ export class StalePendingTransactionHandler extends GlobalHandler {
         }
 
         // Transaction has l1BatchNumber - mark as Finalized
-        logger.info('Stale transaction confirmed with l1BatchNumber - marking as Finalized', {
+        logger.info('Stale transaction receipt includes L1 batch', {
           transactionId: transaction.id,
           txHash,
           blockNumber: receipt.blockNumber,
           l1BatchNumber: viaReceipt.l1BatchNumber,
         });
 
-        await this.transactionRepository.updateStatus(
-          transaction.id as number,
+        return this.transactionRepository.updateStalePending(
+          transaction.id,
           TransactionStatus.Finalized,
           Number(receipt.blockNumber)
         );
-        return true;
       } else {
         // Destination is Ethereum (L1) - need to check block confirmations
         const currentBlockNumber = await this.l1Provider.getBlockNumber();
@@ -192,23 +189,19 @@ export class StalePendingTransactionHandler extends GlobalHandler {
         }
 
         // Enough confirmations - mark as Finalized
-        logger.info(
-          'Stale transaction confirmed with sufficient block confirmations - marking as Finalized',
-          {
-            transactionId: transaction.id,
-            txHash,
-            blockNumber: receipt.blockNumber,
-            confirmations,
-            requiredConfirmations,
-          }
-        );
+        logger.info('Stale transaction reached confirmation depth', {
+          transactionId: transaction.id,
+          txHash,
+          blockNumber: receipt.blockNumber,
+          confirmations,
+          requiredConfirmations,
+        });
 
-        await this.transactionRepository.updateStatus(
-          transaction.id as number,
+        return this.transactionRepository.updateStalePending(
+          transaction.id,
           TransactionStatus.Finalized,
           Number(receipt.blockNumber)
         );
-        return true;
       }
     }
 
