@@ -39,14 +39,11 @@ export class L1MessageSentGraphQLRepository implements IL1MessageSentRepository 
       throw new Error('GraphQL repository not connected');
     }
 
-    const response = await this.client.query<MessageSentQueryResponse>(
-      MESSAGE_SENT_QUERY,
-      {
-        lastBlock: lastBlock.toString(),
-        safeBlock: safeBlock.toString(),
-        limit,
-      }
-    );
+    const response = await this.client.query<MessageSentQueryResponse>(MESSAGE_SENT_QUERY, {
+      lastBlock: lastBlock.toString(),
+      safeBlock: safeBlock.toString(),
+      limit,
+    });
 
     return response.messageSents.map((event) => this.transformToEntity(event));
   }

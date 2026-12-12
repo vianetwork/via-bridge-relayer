@@ -27,9 +27,9 @@ describe('BaseEntity', () => {
       Object.assign(entity, {
         id: 1,
         createdAt: new Date(),
-        updatedAt: new Date()
+        updatedAt: new Date(),
       });
-      
+
       expect(entity.id).toBe(1);
       expect(entity.createdAt).toBeInstanceOf(Date);
       expect(entity.updatedAt).toBeInstanceOf(Date);
@@ -86,11 +86,11 @@ describe('BaseEntity', () => {
       const testProperties = {
         id: 1,
         createdAt: new Date(),
-        updatedAt: new Date()
+        updatedAt: new Date(),
       };
-      
+
       Object.assign(entity, testProperties);
-      
+
       expect(entity.id).toBe(1);
       expect(entity.createdAt).toBeInstanceOf(Date);
       expect(entity.updatedAt).toBeInstanceOf(Date);

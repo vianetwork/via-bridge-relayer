@@ -17,7 +17,10 @@ export interface WithdrawalStateUpdatedEvent {
   transactionHash: string;
 }
 
-export class VaultControllerTransactionRepository extends RelayerBaseRepository<VaultControllerTransaction> implements IWithdrawalStateUpdatedRepository {
+export class VaultControllerTransactionRepository
+  extends RelayerBaseRepository<VaultControllerTransaction>
+  implements IWithdrawalStateUpdatedRepository
+{
   constructor() {
     super(VaultControllerTransaction);
   }
@@ -45,10 +48,7 @@ export class VaultControllerTransactionRepository extends RelayerBaseRepository<
     return results.length > 0 ? results[0] : null;
   }
 
-  async updateStatus(
-    id: number,
-    status: VaultControllerTransactionStatus
-  ): Promise<void> {
+  async updateStatus(id: number, status: VaultControllerTransactionStatus): Promise<void> {
     await this.update(id, { status });
   }
 
@@ -127,9 +127,10 @@ export class VaultControllerTransactionRepository extends RelayerBaseRepository<
       messageCount: Number(row.messageCount),
       blockNumber: Number(row.blockNumber),
       blockTimestamp: Number(row.blockTimestamp),
-      transactionHash: row.transactionHash instanceof Buffer
-        ? '0x' + row.transactionHash.toString('hex')
-        : row.transactionHash
+      transactionHash:
+        row.transactionHash instanceof Buffer
+          ? '0x' + row.transactionHash.toString('hex')
+          : row.transactionHash,
     })) as WithdrawalStateUpdatedEvent[];
   }
 

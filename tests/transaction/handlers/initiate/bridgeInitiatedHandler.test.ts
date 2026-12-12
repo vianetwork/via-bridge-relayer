@@ -12,13 +12,19 @@ jest.mock('../../../../src/utils/config', () => ({
   },
 }));
 jest.mock('../../../../src/utils/logger', () => ({
-  debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
+  debug: jest.fn(),
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
 }));
 
 const event = { id: 'a', transactionHash: '0x01', payload: '0xab', blockNumber: 150 };
 
 function setup(origin = BridgeOrigin.Ethereum) {
-  const provider = { getBlockNumber: jest.fn().mockResolvedValue(200), getTransactionReceipt: jest.fn() };
+  const provider = {
+    getBlockNumber: jest.fn().mockResolvedValue(200),
+    getTransactionReceipt: jest.fn(),
+  };
   const transactions = {
     getLastProcessedBlock: jest.fn().mockResolvedValue(100),
     findByBridgeInitiatedTransactionHash: jest.fn().mockResolvedValue(null),
@@ -27,15 +33,28 @@ function setup(origin = BridgeOrigin.Ethereum) {
   const l1 = { getEventsSinceBlock: jest.fn().mockResolvedValue([]) };
   const l2 = { getEventsSinceBlock: jest.fn().mockResolvedValue([]) };
   const handler = new BridgeInitiatedHandler(
-    transactions as any, {} as any, {} as any, l1 as any, l2 as any,
-    {} as any, {} as any, {} as any, origin, provider as any, {} as any
+    transactions as any,
+    {} as any,
+    {} as any,
+    l1 as any,
+    l2 as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    origin,
+    provider as any,
+    {} as any
   );
   const getMessageInfo = jest.fn().mockResolvedValue([false]);
   const sendTransaction = jest.fn().mockResolvedValue({ hash: '0x02' });
-  jest.spyOn(handler as any, 'getDestinationMessageManagerContract').mockReturnValue({ getMessageInfo });
+  jest
+    .spyOn(handler as any, 'getDestinationMessageManagerContract')
+    .mockReturnValue({ getMessageInfo });
   jest.spyOn(handler as any, 'getDestinationWallet').mockReturnValue({ sendTransaction });
   jest.spyOn(handler as any, 'getDestinationBridgeContract').mockReturnValue({
-    receiveMessage: { populateTransaction: jest.fn().mockResolvedValue({ to: 'bridge', data: '0xab' }) },
+    receiveMessage: {
+      populateTransaction: jest.fn().mockResolvedValue({ to: 'bridge', data: '0xab' }),
+    },
   });
   return { handler, provider, transactions, l1, l2, getMessageInfo, sendTransaction };
 }
@@ -54,20 +73,26 @@ test('empty and known-only pages make no Ethereum calls', async () => {
 
 test('only the confirmed page after the head read supplies relay events', async () => {
   const { handler, l1, provider, transactions, getMessageInfo, sendTransaction } = setup();
-  l1.getEventsSinceBlock.mockResolvedValueOnce([event, { ...event, transactionHash: '0x03', blockNumber: 151 }])
+  l1.getEventsSinceBlock
+    .mockResolvedValueOnce([event, { ...event, transactionHash: '0x03', blockNumber: 151 }])
     .mockResolvedValueOnce([event]);
   expect(await handler.handle()).toBe(true);
-  expect(l1.getEventsSinceBlock.mock.calls).toEqual([[100, Number.MAX_SAFE_INTEGER, 10], [100, 150, 10]]);
+  expect(l1.getEventsSinceBlock.mock.calls).toEqual([
+    [100, Number.MAX_SAFE_INTEGER, 10],
+    [100, 150, 10],
+  ]);
   expect(provider.getBlockNumber).toHaveBeenCalledTimes(1);
   expect(getMessageInfo).toHaveBeenCalledTimes(1);
   expect(sendTransaction).toHaveBeenCalledTimes(1);
-  expect(transactions.create).toHaveBeenCalledWith(expect.objectContaining({
-    bridgeInitiatedTransactionHash: event.transactionHash,
-    finalizedTransactionHash: '0x02',
-    payload: event.payload,
-    origin: BridgeOrigin.Ethereum,
-    status: TransactionStatus.Pending,
-  }));
+  expect(transactions.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      bridgeInitiatedTransactionHash: event.transactionHash,
+      finalizedTransactionHash: '0x02',
+      payload: event.payload,
+      origin: BridgeOrigin.Ethereum,
+      status: TransactionStatus.Pending,
+    })
+  );
 });
 
 test('an event removed during the head read is never sent', async () => {
@@ -99,7 +124,9 @@ test('a duplicate recorded during the head read does not trigger a send', async 
 test('an unseen hash at the cursor still checks destination state', async () => {
   const { handler, l1, transactions, getMessageInfo, sendTransaction, provider } = setup();
   transactions.getLastProcessedBlock.mockResolvedValue(150);
-  transactions.findByBridgeInitiatedTransactionHash.mockImplementation(async hash => hash === 'known' ? { id: 1 } : null);
+  transactions.findByBridgeInitiatedTransactionHash.mockImplementation(async (hash) =>
+    hash === 'known' ? { id: 1 } : null
+  );
   l1.getEventsSinceBlock.mockResolvedValue([{ ...event, transactionHash: 'known' }, event]);
   getMessageInfo.mockResolvedValue([true]);
   expect(await handler.handle()).toBe(false);

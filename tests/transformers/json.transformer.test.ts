@@ -135,7 +135,10 @@ describe('jsonTransformer', () => {
       const { log } = require('../../src/utils/logger');
       const invalidJson = '{"invalid": json}';
       jsonTransformer.from(invalidJson);
-      expect(log.error).toHaveBeenCalledWith('Error parsing JSON in transformer:', expect.any(Error));
+      expect(log.error).toHaveBeenCalledWith(
+        'Error parsing JSON in transformer:',
+        expect.any(Error)
+      );
     });
 
     it('should handle malformed JSON strings', () => {
@@ -184,7 +187,7 @@ describe('jsonTransformer', () => {
 
     it('should handle primitive roundtrip', () => {
       const primitives = ['hello', 42, true, false];
-      
+
       primitives.forEach((original) => {
         const converted = jsonTransformer.to(original);
         const restored = jsonTransformer.from(converted);
@@ -218,7 +221,7 @@ describe('jsonTransformer', () => {
           },
         },
       };
-      
+
       const converted = jsonTransformer.to(original);
       const restored = jsonTransformer.from(converted);
       expect(restored).toEqual(original);

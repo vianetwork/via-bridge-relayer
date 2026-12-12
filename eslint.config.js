@@ -32,13 +32,13 @@ module.exports = [
       // TypeScript rules
       '@typescript-eslint/no-unused-vars': 'error',
       '@typescript-eslint/no-explicit-any': 'warn',
-      
+
       // General rules
       'no-console': 'warn',
       'no-debugger': 'error',
       'prefer-const': 'error',
-      'quotes': ['error', 'single'],
-      'semi': ['error', 'always'],
+      quotes: ['error', 'single'],
+      semi: ['error', 'always'],
     },
   },
   {
@@ -50,4 +50,4 @@ module.exports = [
   {
     ignores: ['dist/', 'node_modules/', 'logs/', '*.js'],
   },
-]; 
+];

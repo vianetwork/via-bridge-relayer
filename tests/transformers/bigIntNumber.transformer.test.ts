@@ -12,7 +12,9 @@ describe('bigIntNumberTransformer', () => {
       expect(bigIntNumberTransformer.to(123n)).toBe('123');
       expect(bigIntNumberTransformer.to(0n)).toBe('0');
       expect(bigIntNumberTransformer.to(-456n)).toBe('-456');
-      expect(bigIntNumberTransformer.to(BigInt('999999999999999999999'))).toBe('999999999999999999999');
+      expect(bigIntNumberTransformer.to(BigInt('999999999999999999999'))).toBe(
+        '999999999999999999999'
+      );
     });
 
     it('should convert string to string', () => {
@@ -27,8 +29,12 @@ describe('bigIntNumberTransformer', () => {
     });
 
     it('should handle edge cases', () => {
-      expect(bigIntNumberTransformer.to(Number.MAX_SAFE_INTEGER)).toBe(String(Number.MAX_SAFE_INTEGER));
-      expect(bigIntNumberTransformer.to(Number.MIN_SAFE_INTEGER)).toBe(String(Number.MIN_SAFE_INTEGER));
+      expect(bigIntNumberTransformer.to(Number.MAX_SAFE_INTEGER)).toBe(
+        String(Number.MAX_SAFE_INTEGER)
+      );
+      expect(bigIntNumberTransformer.to(Number.MIN_SAFE_INTEGER)).toBe(
+        String(Number.MIN_SAFE_INTEGER)
+      );
     });
   });
 
@@ -51,8 +57,12 @@ describe('bigIntNumberTransformer', () => {
     });
 
     it('should handle edge cases', () => {
-      expect(bigIntNumberTransformer.from(String(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER);
-      expect(bigIntNumberTransformer.from(String(Number.MIN_SAFE_INTEGER))).toBe(Number.MIN_SAFE_INTEGER);
+      expect(bigIntNumberTransformer.from(String(Number.MAX_SAFE_INTEGER))).toBe(
+        Number.MAX_SAFE_INTEGER
+      );
+      expect(bigIntNumberTransformer.from(String(Number.MIN_SAFE_INTEGER))).toBe(
+        Number.MIN_SAFE_INTEGER
+      );
     });
 
     it('should handle empty string', () => {

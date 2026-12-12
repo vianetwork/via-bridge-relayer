@@ -17,7 +17,7 @@ describe('Transaction Entity', () => {
       Object.assign(entity, {
         id: 1,
         createdAt: new Date(),
-        updatedAt: new Date()
+        updatedAt: new Date(),
       });
 
       expect(entity.id).toBe(1);
@@ -35,14 +35,18 @@ describe('Transaction Entity', () => {
     it('should support property assignment for required fields', () => {
       const testData = {
         status: TransactionStatus.Pending,
-        bridgeInitiatedTransactionHash: '0x1234567890123456789012345678901234567890123456789012345678901234',
-        finalizedTransactionHash: '0x5678901234567890123456789012345678901234567890123456789012345678',
+        bridgeInitiatedTransactionHash:
+          '0x1234567890123456789012345678901234567890123456789012345678901234',
+        finalizedTransactionHash:
+          '0x5678901234567890123456789012345678901234567890123456789012345678',
       };
 
       Object.assign(entity, testData);
 
       expect(entity.status).toBe(TransactionStatus.Pending);
-      expect(entity.bridgeInitiatedTransactionHash).toBe('0x1234567890123456789012345678901234567890123456789012345678901234');
+      expect(entity.bridgeInitiatedTransactionHash).toBe(
+        '0x1234567890123456789012345678901234567890123456789012345678901234'
+      );
     });
 
     it('should support optional properties', () => {
@@ -60,24 +64,32 @@ describe('Transaction Entity', () => {
     it('should create entity with valid data', () => {
       const data = {
         status: TransactionStatus.Pending,
-        bridgeInitiatedTransactionHash: '0x1234567890123456789012345678901234567890123456789012345678901234',
-        finalizedTransactionHash: '0x5678901234567890123456789012345678901234567890123456789012345678',
+        bridgeInitiatedTransactionHash:
+          '0x1234567890123456789012345678901234567890123456789012345678901234',
+        finalizedTransactionHash:
+          '0x5678901234567890123456789012345678901234567890123456789012345678',
         blockNumber: 12345,
       };
 
       Object.assign(entity, data);
 
       expect(entity.status).toBe(TransactionStatus.Pending);
-      expect(entity.bridgeInitiatedTransactionHash).toBe('0x1234567890123456789012345678901234567890123456789012345678901234');
-      expect(entity.finalizedTransactionHash).toBe('0x5678901234567890123456789012345678901234567890123456789012345678');
+      expect(entity.bridgeInitiatedTransactionHash).toBe(
+        '0x1234567890123456789012345678901234567890123456789012345678901234'
+      );
+      expect(entity.finalizedTransactionHash).toBe(
+        '0x5678901234567890123456789012345678901234567890123456789012345678'
+      );
       expect(entity.blockNumber).toBe(12345);
     });
 
     it('should create entity without optional fields', () => {
       const data = {
         status: TransactionStatus.New,
-        bridgeInitiatedTransactionHash: '0x1234567890123456789012345678901234567890123456789012345678901234',
-        finalizedTransactionHash: '0x5678901234567890123456789012345678901234567890123456789012345678',
+        bridgeInitiatedTransactionHash:
+          '0x1234567890123456789012345678901234567890123456789012345678901234',
+        finalizedTransactionHash:
+          '0x5678901234567890123456789012345678901234567890123456789012345678',
       };
 
       Object.assign(entity, data);
@@ -90,8 +102,10 @@ describe('Transaction Entity', () => {
     it('should serialize to JSON correctly', () => {
       const data = {
         status: TransactionStatus.Finalized,
-        bridgeInitiatedTransactionHash: '0x1234567890123456789012345678901234567890123456789012345678901234',
-        finalizedTransactionHash: '0x5678901234567890123456789012345678901234567890123456789012345678',
+        bridgeInitiatedTransactionHash:
+          '0x1234567890123456789012345678901234567890123456789012345678901234',
+        finalizedTransactionHash:
+          '0x5678901234567890123456789012345678901234567890123456789012345678',
         blockNumber: 12345,
       };
 
@@ -101,8 +115,12 @@ describe('Transaction Entity', () => {
       const parsed = JSON.parse(json);
 
       expect(parsed.status).toBe(TransactionStatus.Finalized);
-      expect(parsed.bridgeInitiatedTransactionHash).toBe('0x1234567890123456789012345678901234567890123456789012345678901234');
-      expect(parsed.finalizedTransactionHash).toBe('0x5678901234567890123456789012345678901234567890123456789012345678');
+      expect(parsed.bridgeInitiatedTransactionHash).toBe(
+        '0x1234567890123456789012345678901234567890123456789012345678901234'
+      );
+      expect(parsed.finalizedTransactionHash).toBe(
+        '0x5678901234567890123456789012345678901234567890123456789012345678'
+      );
       expect(parsed.blockNumber).toBe(12345);
     });
   });
@@ -116,7 +134,7 @@ describe('Transaction Entity', () => {
         TransactionStatus.Failed,
       ];
 
-      statuses.forEach(status => {
+      statuses.forEach((status) => {
         Object.assign(entity, { status });
         expect(entity.status).toBe(status);
       });
@@ -150,8 +168,8 @@ describe('TransactionStatus Enum', () => {
   });
 
   it('should have correct number of values', () => {
-    const values = Object.values(TransactionStatus).filter(v => typeof v === 'number');
-    // We removed PendingRefund(4) and RefundFailed(5) and Refunded(6)? 
+    const values = Object.values(TransactionStatus).filter((v) => typeof v === 'number');
+    // We removed PendingRefund(4) and RefundFailed(5) and Refunded(6)?
     // Wait, let's check TransactionStatus definition in src/entities/transactions.entity.ts
     // If I didn't update the Enum there, this test might fail or I need to update the Enum.
     // I should check real Enum values.

@@ -69,7 +69,7 @@ describe('TransactionWorker', () => {
     it('should process next batch and continue when batch is processed', async () => {
       // Mock processNextBatch to return true (batch processed)
       mockTransactionProcessor.processNextBatch.mockResolvedValue(true);
-      
+
       // Mock currentProcessPromise to be null immediately to stop recursion
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null,
@@ -85,10 +85,10 @@ describe('TransactionWorker', () => {
     it('should wait when no batch is processed', async () => {
       // Mock processNextBatch to return false (no batch processed)
       mockTransactionProcessor.processNextBatch.mockResolvedValue(false);
-      
+
       // Mock waitFor to resolve immediately
       mockWaitFor.mockResolvedValue(undefined);
-      
+
       // Mock currentProcessPromise to be null after waitFor (simulating stop condition)
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null,
@@ -104,10 +104,10 @@ describe('TransactionWorker', () => {
     it('should stop processing when currentProcessPromise is null', async () => {
       // Mock processNextBatch to return false
       mockTransactionProcessor.processNextBatch.mockResolvedValue(false);
-      
+
       // Mock waitFor to resolve immediately
       mockWaitFor.mockResolvedValue(undefined);
-      
+
       // Mock currentProcessPromise to be null immediately
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null,
@@ -124,10 +124,10 @@ describe('TransactionWorker', () => {
     it('should call waitFor when no batch is processed and promise exists', async () => {
       // Mock processNextBatch to return false (no batch processed)
       mockTransactionProcessor.processNextBatch.mockResolvedValue(false);
-      
+
       // Mock waitFor to resolve immediately
       mockWaitFor.mockResolvedValue(undefined);
-      
+
       // Mock currentProcessPromise to exist during waitFor check but null afterwards
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null, // Null to prevent recursion
@@ -152,7 +152,7 @@ describe('TransactionWorker', () => {
     it('should pass correct parameters to waitFor', async () => {
       mockTransactionProcessor.processNextBatch.mockResolvedValue(false);
       mockWaitFor.mockResolvedValue(undefined);
-      
+
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null,
         configurable: true,
@@ -161,17 +161,17 @@ describe('TransactionWorker', () => {
       await worker['runProcess']();
 
       expect(mockWaitFor).toHaveBeenCalledWith(expect.any(Function), 5000);
-      
+
       // Test the condition function passed to waitFor
       const conditionFunction = mockWaitFor.mock.calls[0][0];
-      
+
       // When currentProcessPromise is null, condition should return true
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: null,
         configurable: true,
       });
       expect(conditionFunction()).toBe(true);
-      
+
       // When currentProcessPromise exists, condition should return false
       Object.defineProperty(worker, 'currentProcessPromise', {
         value: {},
@@ -212,7 +212,7 @@ describe('TransactionWorker', () => {
   describe('inheritance from Worker', () => {
     it('should properly extend Worker class functionality', () => {
       expect(worker).toBeInstanceOf(Worker);
-      
+
       // Verify that Worker constructor was called
       expect(Worker).toHaveBeenCalledTimes(1);
     });

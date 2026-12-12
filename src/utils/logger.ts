@@ -25,17 +25,23 @@ function scrubUrls(value: unknown, seen = new WeakSet<object>()): unknown {
   if (seen.has(value)) return '[Circular]';
   seen.add(value);
 
-  const fields = value instanceof Error
-    ? { ...value, message: value.message, stack: value.stack, cause: 'cause' in value ? value.cause : undefined }
-    : value;
+  const fields =
+    value instanceof Error
+      ? {
+          ...value,
+          message: value.message,
+          stack: value.stack,
+          cause: 'cause' in value ? value.cause : undefined,
+        }
+      : value;
   const clean = Array.isArray(fields)
-    ? fields.map(item => scrubUrls(item, seen))
+    ? fields.map((item) => scrubUrls(item, seen))
     : Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, scrubUrls(item, seen)]));
   seen.delete(value);
   return clean;
 }
 
-const redactUrls = format(info => {
+const redactUrls = format((info) => {
   const clean: Logform.TransformableInfo = { ...info, message: info.message, stack: info.stack };
   for (const key of Reflect.ownKeys(clean)) clean[key] = scrubUrls(clean[key]);
   return clean;
@@ -47,22 +53,24 @@ const loggerFormatters: Logform.Format[] = [
     : format.timestamp({
         format: 'DD/MM/YYYY HH:mm:ss.SSS',
       }),
-  NODE_ENV === 'production' ? format.json() : format.printf(({ timestamp, level, message, ms, stack, ...meta }) => {
-    const appName = 'Via-Relayer';
-    let log = `${timestamp} [${appName}] ${level.toUpperCase()}${ms ? ` ${ms}` : ''}: ${message}`;
+  NODE_ENV === 'production'
+    ? format.json()
+    : format.printf(({ timestamp, level, message, ms, stack, ...meta }) => {
+        const appName = 'Via-Relayer';
+        let log = `${timestamp} [${appName}] ${level.toUpperCase()}${ms ? ` ${ms}` : ''}: ${message}`;
 
-    // Add stack trace for errors
-    if (stack) {
-      log += `\n${stack}`;
-    }
+        // Add stack trace for errors
+        if (stack) {
+          log += `\n${stack}`;
+        }
 
-    // Add any additional metadata
-    if (Object.keys(meta).length > 0) {
-      log += ` ${serializeWithBigInt(meta)}`;
-    }
+        // Add any additional metadata
+        if (Object.keys(meta).length > 0) {
+          log += ` ${serializeWithBigInt(meta)}`;
+        }
 
-    return log;
-  }),
+        return log;
+      }),
 ];
 
 // Create logs directory if it doesn't exist

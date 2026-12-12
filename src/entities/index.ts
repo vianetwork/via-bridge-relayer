@@ -13,14 +13,13 @@ export { DepositExecuted } from './depositExecuted.entity';
 export { EventCursor } from './eventCursor.entity';
 export { L1MessageSent } from './l1MessageSent.entity';
 export { L2MessageSent } from './l2MessageSent.entity';
-export { VaultControllerTransaction, VaultControllerTransactionStatus } from './vaultControllerTransaction.entity';
+export {
+  VaultControllerTransaction,
+  VaultControllerTransactionStatus,
+} from './vaultControllerTransaction.entity';
 
 // Relayer DB entities (read/write, managed by relayer)
-export const RELAYER_ENTITIES = [
-  Transaction,
-  VaultControllerTransaction,
-  EventCursor,
-];
+export const RELAYER_ENTITIES = [Transaction, VaultControllerTransaction, EventCursor];
 
 // Graph DB entities (read-only, external subgraph data)
 export const GRAPH_ENTITIES = [
@@ -30,7 +29,4 @@ export const GRAPH_ENTITIES = [
   MessageWithdrawalExecuted,
 ];
 
-export const ENTITIES = [
-  ...RELAYER_ENTITIES,
-  ...GRAPH_ENTITIES,
-];
+export const ENTITIES = [...RELAYER_ENTITIES, ...GRAPH_ENTITIES];

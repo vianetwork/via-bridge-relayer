@@ -43,10 +43,7 @@ export class GraphQLClient {
     this.requestTimeout = config.requestTimeout ?? 30000;
   }
 
-  async query<T>(
-    query: string,
-    variables?: Record<string, unknown>
-  ): Promise<T> {
+  async query<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= this.retryAttempts; attempt++) {
@@ -72,10 +69,7 @@ export class GraphQLClient {
     throw lastError;
   }
 
-  private async executeQuery<T>(
-    query: string,
-    variables?: Record<string, unknown>
-  ): Promise<T> {
+  private async executeQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.requestTimeout);
 
@@ -109,11 +103,7 @@ export class GraphQLClient {
 
       if (json.errors && json.errors.length > 0) {
         const errorMessages = json.errors.map((e) => e.message).join(', ');
-        throw new GraphQLClientError(
-          `GraphQL errors: ${errorMessages}`,
-          undefined,
-          json.errors
-        );
+        throw new GraphQLClientError(`GraphQL errors: ${errorMessages}`, undefined, json.errors);
       }
 
       if (!json.data) {
@@ -127,9 +117,7 @@ export class GraphQLClient {
       }
 
       if ((error as Error).name === 'AbortError') {
-        throw new GraphQLClientError(
-          `Request timeout after ${this.requestTimeout}ms`
-        );
+        throw new GraphQLClientError(`Request timeout after ${this.requestTimeout}ms`);
       }
 
       // Fetch errors can include the Authorization header value.

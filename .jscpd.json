@@ -1,15 +1,7 @@
 {
-  "path": [
-    "src"
-  ],
-  "format": [
-    "typescript"
-  ],
-  "ignore": [
-    "**/*.test.ts",
-    "**/*.spec.ts",
-    "src/contracts/**"
-  ],
+  "path": ["src"],
+  "format": ["typescript"],
+  "ignore": ["**/*.test.ts", "**/*.spec.ts", "src/contracts/**"],
   "minLines": 5,
   "minTokens": 50,
   "threshold": 19.71,

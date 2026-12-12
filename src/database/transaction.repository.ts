@@ -1,7 +1,4 @@
-import {
-  Transaction,
-  TransactionStatus,
-} from '../entities/transactions.entity';
+import { Transaction, TransactionStatus } from '../entities/transactions.entity';
 import { BridgeOrigin } from '../types/types';
 import { RelayerBaseRepository } from './base.repository';
 import logger from '../utils/logger';
@@ -36,7 +33,8 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     blockNumber?: number,
     l1BatchNumber?: number
   ): Promise<void> {
-    const updateData: { status: TransactionStatus; blockNumber?: number; l1BatchNumber?: number } = { status, blockNumber };
+    const updateData: { status: TransactionStatus; blockNumber?: number; l1BatchNumber?: number } =
+      { status, blockNumber };
     if (l1BatchNumber !== undefined) {
       updateData.l1BatchNumber = l1BatchNumber;
     }
@@ -161,8 +159,7 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
         pendingTransactions,
         completedTransactions,
         failedTransactions,
-        averageProcessingTime:
-          avgProcessingTimeResult[0]?.avgProcessingTime || 0,
+        averageProcessingTime: avgProcessingTimeResult[0]?.avgProcessingTime || 0,
       };
     } catch (error) {
       log.error('❌ Error fetching transaction statistics:', error);
@@ -184,7 +181,11 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .select('MAX(transaction.blockNumber)', 'maxBlock')
       .where('transaction.origin = :origin', { origin })
       .andWhere('transaction.status IN (:...statuses)', {
-        statuses: [TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated],
+        statuses: [
+          TransactionStatus.Finalized,
+          TransactionStatus.L1BatchFinalized,
+          TransactionStatus.VaultUpdated,
+        ],
       })
       .getRawOne();
 
@@ -210,10 +211,7 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     return await queryBuilder.getMany();
   }
 
-  async updateL1BatchNumber(
-    transactionId: number,
-    l1BatchNumber: number
-  ): Promise<void> {
+  async updateL1BatchNumber(transactionId: number, l1BatchNumber: number): Promise<void> {
     await this.update(transactionId, { l1BatchNumber });
   }
 
@@ -273,12 +271,9 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .execute();
   }
 
-  async updateStatusBatch(
-    transactionIds: number[],
-    status: TransactionStatus
-  ): Promise<void> {
+  async updateStatusBatch(transactionIds: number[], status: TransactionStatus): Promise<void> {
     if (transactionIds.length === 0) return;
-    
+
     const repository = this.getRepository();
     await repository
       .createQueryBuilder()

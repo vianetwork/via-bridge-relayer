@@ -1,4 +1,3 @@
-
 // Mock dotenv before anything else
 jest.mock('dotenv', () => ({
   config: jest.fn().mockReturnValue({ parsed: {} }),
@@ -21,7 +20,8 @@ describe('AppConfig', () => {
     process.env.VIA_BRIDGE_ADDRESS = '0x1234567890123456789012345678901234567891';
     process.env.L1_BRIDGE_MESSAGE_MANAGER_ADDRESS = '0x1234567890123456789012345678901234567892';
     process.env.L2_BRIDGE_MESSAGE_MANAGER_ADDRESS = '0x1234567890123456789012345678901234567893';
-    process.env.RELAYER_PRIVATE_KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
+    process.env.RELAYER_PRIVATE_KEY =
+      '0x0123456789012345678901234567890123456789012345678901234567890123';
 
     // Require the module
     const configModule = require('../../src/utils/config');
@@ -78,7 +78,9 @@ describe('AppConfig', () => {
     process.env.NODE_ENV = 'test';
     delete process.env.RELAYER_PRIVATE_KEY; // Ensure it's deleted
 
-    expect(() => new AppConfig()).toThrow('Required environment variable RELAYER_PRIVATE_KEY is not set');
+    expect(() => new AppConfig()).toThrow(
+      'Required environment variable RELAYER_PRIVATE_KEY is not set'
+    );
   });
 
   test('should throw if private key invalid', () => {

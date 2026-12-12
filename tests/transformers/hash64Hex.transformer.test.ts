@@ -50,10 +50,10 @@ describe('hash64HexTransformer', () => {
     it('should handle uppercase and lowercase hex', () => {
       const lowercase = '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef';
       const uppercase = '0x1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF';
-      
+
       const lowercaseResult = hash64HexTransformer.to(lowercase);
       const uppercaseResult = hash64HexTransformer.to(uppercase);
-      
+
       expect(lowercaseResult).toEqual(uppercaseResult);
     });
 
@@ -91,7 +91,10 @@ describe('hash64HexTransformer', () => {
     });
 
     it('should output lowercase hex', () => {
-      const buffer = Buffer.from('ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890', 'hex');
+      const buffer = Buffer.from(
+        'ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890',
+        'hex'
+      );
       const result = hash64HexTransformer.from(buffer);
       expect(result).toBe('0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890');
     });

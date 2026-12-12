@@ -51,7 +51,7 @@ describe('Worker', () => {
       // Start the worker first time
       const firstStart = worker.start();
       expect(worker.isRunning()).toBe(true);
-      
+
       // Try to start again while first is still running
       const secondStart = worker.start();
 
@@ -116,10 +116,8 @@ describe('Worker', () => {
     it('should handle start-stop-start cycle', () => {
       const firstPromise = Promise.resolve();
       const secondPromise = Promise.resolve();
-      
-      worker.runProcessMock
-        .mockReturnValueOnce(firstPromise)
-        .mockReturnValueOnce(secondPromise);
+
+      worker.runProcessMock.mockReturnValueOnce(firstPromise).mockReturnValueOnce(secondPromise);
 
       // First start
       const start1 = worker.start();

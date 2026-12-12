@@ -26,7 +26,8 @@ function getGraphDbUrl(): string {
   const host = process.env.GRAPH_DATABASE_HOST || process.env.DATABASE_HOST || 'localhost';
   const port = parseInt(process.env.GRAPH_DATABASE_PORT || process.env.DATABASE_PORT || '5432');
   const username = process.env.GRAPH_DATABASE_USER || process.env.DATABASE_USER || 'postgres';
-  const password = process.env.GRAPH_DATABASE_PASSWORD || process.env.DATABASE_PASSWORD || 'postgres';
+  const password =
+    process.env.GRAPH_DATABASE_PASSWORD || process.env.DATABASE_PASSWORD || 'postgres';
   const database = process.env.GRAPH_DATABASE_NAME || process.env.DATABASE_NAME || 'via_relayer';
   return `postgres://${username}:${password}@${host}:${port}/${database}`;
 }
@@ -40,9 +41,7 @@ export const relayerDataSourceOptions: DataSourceOptions = {
   url: relayerDbUrl,
   poolSize: parseInt(process.env.DATABASE_CONNECTION_POOL_SIZE || '100'),
   extra: {
-    idleTimeoutMillis: parseInt(
-      process.env.DATABASE_CONNECTION_IDLE_TIMEOUT_MS || '12000'
-    ),
+    idleTimeoutMillis: parseInt(process.env.DATABASE_CONNECTION_IDLE_TIMEOUT_MS || '12000'),
   },
   applicationName: 'via-bridge-relayer',
   migrationsRun: false,
@@ -50,10 +49,7 @@ export const relayerDataSourceOptions: DataSourceOptions = {
   logging: process.env.NODE_ENV === 'development',
   subscribers: [],
   migrations: ['dist/migrations/*.js'],
-  ssl:
-    process.env.NODE_ENV === 'production'
-      ? { rejectUnauthorized: false }
-      : false,
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
 };
 
 // Graph DataSource configuration (read-only, no migrations, no synchronize)
@@ -62,9 +58,7 @@ export const graphDataSourceOptions: DataSourceOptions = {
   url: graphDbUrl,
   poolSize: parseInt(process.env.GRAPH_DATABASE_CONNECTION_POOL_SIZE || '50'),
   extra: {
-    idleTimeoutMillis: parseInt(
-      process.env.DATABASE_CONNECTION_IDLE_TIMEOUT_MS || '12000'
-    ),
+    idleTimeoutMillis: parseInt(process.env.DATABASE_CONNECTION_IDLE_TIMEOUT_MS || '12000'),
   },
   applicationName: 'via-bridge-relayer-graph',
   migrationsRun: false,
@@ -72,10 +66,7 @@ export const graphDataSourceOptions: DataSourceOptions = {
   logging: process.env.NODE_ENV === 'development',
   subscribers: [],
   migrations: [],
-  ssl:
-    process.env.NODE_ENV === 'production'
-      ? { rejectUnauthorized: false }
-      : false,
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
 };
 
 // Legacy export for backwards compatibility (uses relayer config)

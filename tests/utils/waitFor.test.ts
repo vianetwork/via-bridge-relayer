@@ -28,7 +28,8 @@ describe('waitFor', () => {
     });
 
     it('should resolve after condition becomes true', async () => {
-      const conditionPredicate = jest.fn()
+      const conditionPredicate = jest
+        .fn()
         .mockReturnValueOnce(false)
         .mockReturnValueOnce(false)
         .mockReturnValueOnce(true);

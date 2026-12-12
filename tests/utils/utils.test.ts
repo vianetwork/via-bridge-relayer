@@ -100,12 +100,7 @@ describe('Utils', () => {
 
       mockContract.interface.decodeEventLog.mockReturnValue(mockArgs);
 
-      const result = decodeInitiatedLog(
-        BridgeOrigin.Via,
-        mockEvent,
-        contractAddress,
-        mockProvider
-      );
+      const result = decodeInitiatedLog(BridgeOrigin.Via, mockEvent, contractAddress, mockProvider);
 
       expect(result).toEqual({
         eventName: 'BridgeInitiated',
@@ -291,12 +286,7 @@ describe('Utils', () => {
 
       mockContract.interface.decodeEventLog.mockReturnValue(mockArgs);
 
-      const result = decodeFinalizedLog(
-        BridgeOrigin.Via,
-        mockEvent,
-        contractAddress,
-        mockProvider
-      );
+      const result = decodeFinalizedLog(BridgeOrigin.Via, mockEvent, contractAddress, mockProvider);
 
       expect(result).toEqual({
         eventName: 'BridgeFinalized',

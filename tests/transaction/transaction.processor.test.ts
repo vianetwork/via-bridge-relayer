@@ -13,7 +13,10 @@ jest.mock('../../src/utils/config', () => ({
   },
 }));
 
-import { TransactionProcessor, TransactionProcessorStatus } from '../../src/transaction/transaction.processor';
+import {
+  TransactionProcessor,
+  TransactionProcessorStatus,
+} from '../../src/transaction/transaction.processor';
 import { TransactionRepository } from '../../src/database/transaction.repository';
 import { DepositExecutedRepository } from '../../src/database/depositExecuted.repository';
 import { MessageWithdrawalExecutedRepository } from '../../src/database/messageWithdrawalExecuted.repository';
@@ -33,8 +36,8 @@ import { ethers } from 'ethers';
 // Mock the handler factory to return mock handlers
 jest.mock('../../src/transaction/handlers/handlerFactory', () => ({
   HandlerFactory: {
-    createHandler: jest.fn()
-  }
+    createHandler: jest.fn(),
+  },
 }));
 
 // Mock ethers
@@ -43,14 +46,14 @@ jest.mock('ethers', () => ({
     Contract: jest.fn(),
     Provider: jest.fn(),
     Wallet: class MockWallet {
-      constructor() { }
+      constructor() {}
     },
   },
   EventLog: jest.fn(),
   Log: jest.fn(),
   AbiCoder: class MockAbiCoder {
-    encode = jest.fn()
-  }
+    encode = jest.fn();
+  },
 }));
 
 // Mock the logger
@@ -60,8 +63,8 @@ jest.mock('../../src/utils/logger', () => ({
   error: jest.fn(),
   log: {
     info: jest.fn(),
-    error: jest.fn()
-  }
+    error: jest.fn(),
+  },
 }));
 
 // Mock the config
@@ -103,7 +106,7 @@ describe('TransactionProcessor', () => {
 
   // Mock handler instances
   const mockHandler = {
-    handle: jest.fn()
+    handle: jest.fn(),
   };
 
   const mockHandlerFactory = require('../../src/transaction/handlers/handlerFactory');
@@ -185,7 +188,7 @@ describe('TransactionProcessor', () => {
       contractAddresses: mockContractAddresses,
       origin: BridgeOrigin.Ethereum,
       originProvider: mockOriginProvider,
-      destinationProvider: mockDestinationProvider
+      destinationProvider: mockDestinationProvider,
     });
   });
 
@@ -201,7 +204,7 @@ describe('TransactionProcessor', () => {
         contractAddresses: mockContractAddresses,
         origin: BridgeOrigin.Ethereum,
         originProvider: mockOriginProvider,
-        destinationProvider: mockDestinationProvider
+        destinationProvider: mockDestinationProvider,
       });
 
       expect(ethereumProcessor).toBeInstanceOf(TransactionProcessor);
@@ -218,17 +221,15 @@ describe('TransactionProcessor', () => {
         contractAddresses: mockContractAddresses,
         origin: BridgeOrigin.Via,
         originProvider: mockOriginProvider,
-        destinationProvider: mockDestinationProvider
+        destinationProvider: mockDestinationProvider,
       });
 
       expect(viaProcessor).toBeInstanceOf(TransactionProcessor);
     });
   });
 
-
   describe('processNextBatch', () => {
-    beforeEach(() => {
-    });
+    beforeEach(() => {});
 
     describe('with status New', () => {
       it('should process new bridge initiated events successfully', async () => {
@@ -245,7 +246,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -262,7 +263,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
       });
 
@@ -280,7 +281,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -303,7 +304,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -329,7 +330,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -346,7 +347,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
       });
 
@@ -364,7 +365,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -389,7 +390,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -406,7 +407,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
       });
 
@@ -424,7 +425,7 @@ describe('TransactionProcessor', () => {
           contractAddresses: mockContractAddresses,
           origin: BridgeOrigin.Ethereum,
           originProvider: mockOriginProvider,
-          destinationProvider: mockDestinationProvider
+          destinationProvider: mockDestinationProvider,
         });
 
         const result = await processor.processNextBatch();
@@ -448,7 +449,7 @@ describe('TransactionProcessor', () => {
         contractAddresses: mockContractAddresses,
         origin: BridgeOrigin.Ethereum,
         originProvider: mockOriginProvider,
-        destinationProvider: mockDestinationProvider
+        destinationProvider: mockDestinationProvider,
       });
 
       const result = await processor.processNextBatch();
@@ -471,7 +472,7 @@ describe('TransactionProcessor', () => {
         contractAddresses: mockContractAddresses,
         origin: BridgeOrigin.Ethereum,
         originProvider: mockOriginProvider,
-        destinationProvider: mockDestinationProvider
+        destinationProvider: mockDestinationProvider,
       });
 
       const result = await processor.processNextBatch();

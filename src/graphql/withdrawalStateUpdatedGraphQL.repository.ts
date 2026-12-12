@@ -2,18 +2,13 @@ import { IWithdrawalStateUpdatedRepository } from '../database/interfaces';
 import { WithdrawalStateUpdatedEvent } from '../database/vaultControllerTransaction.repository';
 import { GraphQLClient } from './graphqlClient';
 import { WITHDRAWAL_STATE_UPDATED_BY_L1_BATCH_QUERY } from './queries';
-import {
-  WithdrawalStateUpdatedQueryResponse,
-  GraphQLWithdrawalStateUpdated,
-} from './types';
+import { WithdrawalStateUpdatedQueryResponse, GraphQLWithdrawalStateUpdated } from './types';
 
 /**
  * GraphQL-based repository for WithdrawalStateUpdated events.
  * Queries The Graph API instead of direct PostgreSQL access.
  */
-export class WithdrawalStateUpdatedGraphQLRepository
-  implements IWithdrawalStateUpdatedRepository
-{
+export class WithdrawalStateUpdatedGraphQLRepository implements IWithdrawalStateUpdatedRepository {
   private client: GraphQLClient;
   private connected: boolean = false;
 
@@ -58,17 +53,13 @@ export class WithdrawalStateUpdatedGraphQLRepository
       }
     );
 
-    return response.withdrawalStateUpdateds.map((event) =>
-      this.transformToEvent(event)
-    );
+    return response.withdrawalStateUpdateds.map((event) => this.transformToEvent(event));
   }
 
   /**
    * Transform GraphQL response to WithdrawalStateUpdatedEvent format
    */
-  private transformToEvent(
-    event: GraphQLWithdrawalStateUpdated
-  ): WithdrawalStateUpdatedEvent {
+  private transformToEvent(event: GraphQLWithdrawalStateUpdated): WithdrawalStateUpdatedEvent {
     return {
       id: event.id,
       l1Batch: Number(event.l1Batch),

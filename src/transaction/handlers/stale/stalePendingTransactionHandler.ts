@@ -147,11 +147,14 @@ export class StalePendingTransactionHandler extends GlobalHandler {
 
         if (!viaReceipt.l1BatchNumber) {
           // l1BatchNumber not yet available - transaction not fully confirmed
-          logger.debug('Stale transaction receipt missing l1BatchNumber - waiting for batch inclusion', {
-            transactionId: transaction.id,
-            txHash,
-            blockNumber: receipt.blockNumber,
-          });
+          logger.debug(
+            'Stale transaction receipt missing l1BatchNumber - waiting for batch inclusion',
+            {
+              transactionId: transaction.id,
+              txHash,
+              blockNumber: receipt.blockNumber,
+            }
+          );
           return false;
         }
 
@@ -189,13 +192,16 @@ export class StalePendingTransactionHandler extends GlobalHandler {
         }
 
         // Enough confirmations - mark as Finalized
-        logger.info('Stale transaction confirmed with sufficient block confirmations - marking as Finalized', {
-          transactionId: transaction.id,
-          txHash,
-          blockNumber: receipt.blockNumber,
-          confirmations,
-          requiredConfirmations,
-        });
+        logger.info(
+          'Stale transaction confirmed with sufficient block confirmations - marking as Finalized',
+          {
+            transactionId: transaction.id,
+            txHash,
+            blockNumber: receipt.blockNumber,
+            confirmations,
+            requiredConfirmations,
+          }
+        );
 
         await this.transactionRepository.updateStatus(
           transaction.id as number,

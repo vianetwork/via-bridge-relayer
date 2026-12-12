@@ -20,9 +20,9 @@ describe('ProviderFactory', () => {
   describe('createFailoverProvider', () => {
     it('should create FailoverProvider with default options', () => {
       const urls = ['http://rpc1.com', 'http://rpc2.com'];
-      
+
       const provider = ProviderFactory.createFailoverProvider(urls);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith({
         rpcUrls: urls,
         maxRetries: 3,
@@ -42,9 +42,9 @@ describe('ProviderFactory', () => {
         autoFailover: false,
         name: 'CustomProvider',
       };
-      
+
       const provider = ProviderFactory.createFailoverProvider(urls, options);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith({
         rpcUrls: urls,
         maxRetries: 5,
@@ -58,9 +58,9 @@ describe('ProviderFactory', () => {
     it('should override only specified options', () => {
       const urls = ['http://rpc1.com'];
       const options = { maxRetries: 10 };
-      
+
       ProviderFactory.createFailoverProvider(urls, options);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith({
         rpcUrls: urls,
         maxRetries: 10,
@@ -74,9 +74,9 @@ describe('ProviderFactory', () => {
   describe('createFromUrlString', () => {
     it('should parse comma-separated URLs', () => {
       const urlString = 'http://rpc1.com,http://rpc2.com,http://rpc3.com';
-      
+
       const provider = ProviderFactory.createFromUrlString(urlString);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: ['http://rpc1.com', 'http://rpc2.com', 'http://rpc3.com'],
@@ -86,9 +86,9 @@ describe('ProviderFactory', () => {
 
     it('should handle URLs with whitespace', () => {
       const urlString = ' http://rpc1.com , http://rpc2.com , http://rpc3.com ';
-      
+
       const provider = ProviderFactory.createFromUrlString(urlString);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: ['http://rpc1.com', 'http://rpc2.com', 'http://rpc3.com'],
@@ -98,9 +98,9 @@ describe('ProviderFactory', () => {
 
     it('should filter out empty URLs', () => {
       const urlString = 'http://rpc1.com,,http://rpc2.com,';
-      
+
       const provider = ProviderFactory.createFromUrlString(urlString);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: ['http://rpc1.com', 'http://rpc2.com'],
@@ -110,23 +110,27 @@ describe('ProviderFactory', () => {
 
     it('should throw error for empty URL string', () => {
       expect(() => ProviderFactory.createFromUrlString('')).toThrow('No valid RPC URLs provided');
-      expect(() => ProviderFactory.createFromUrlString(' , , ')).toThrow('No valid RPC URLs provided');
+      expect(() => ProviderFactory.createFromUrlString(' , , ')).toThrow(
+        'No valid RPC URLs provided'
+      );
     });
 
     it('should warn when only one URL is provided', () => {
       const { log } = require('../../src/utils/logger');
-      
+
       ProviderFactory.createFromUrlString('http://rpc1.com');
-      
-      expect(log.warn).toHaveBeenCalledWith('Only one RPC URL provided, failover capabilities will be limited');
+
+      expect(log.warn).toHaveBeenCalledWith(
+        'Only one RPC URL provided, failover capabilities will be limited'
+      );
     });
 
     it('should pass options to createFailoverProvider', () => {
       const urlString = 'http://rpc1.com,http://rpc2.com';
       const options = { maxRetries: 5, name: 'TestProvider' };
-      
+
       ProviderFactory.createFromUrlString(urlString, options);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           maxRetries: 5,
@@ -140,10 +144,12 @@ describe('ProviderFactory', () => {
     it('should create FailoverProvider for single URL', () => {
       const { log } = require('../../src/utils/logger');
       const primaryUrl = 'http://user:marker@rpc1.com/v2/marker?marker';
-      
+
       const provider = ProviderFactory.createOptimalProvider(primaryUrl);
-      
-      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [primaryUrl] }));
+
+      expect(FailoverProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ rpcUrls: [primaryUrl] })
+      );
       expect((provider as any).isFailoverProvider).toBe(true);
       expect(JSON.stringify(log.info.mock.calls)).not.toContain('marker');
     });
@@ -152,9 +158,9 @@ describe('ProviderFactory', () => {
       const { log } = require('../../src/utils/logger');
       const primaryUrl = 'http://rpc1.com';
       const fallbackUrls = ['http://rpc2.com', 'http://rpc3.com'];
-      
+
       const provider = ProviderFactory.createOptimalProvider(primaryUrl, fallbackUrls);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: [primaryUrl, ...fallbackUrls],
@@ -167,9 +173,9 @@ describe('ProviderFactory', () => {
     it('should filter out empty fallback URLs', () => {
       const primaryUrl = 'http://rpc1.com';
       const fallbackUrls = ['http://rpc2.com', '', '  ', 'http://rpc3.com'];
-      
+
       ProviderFactory.createOptimalProvider(primaryUrl, fallbackUrls);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: ['http://rpc1.com', 'http://rpc2.com', 'http://rpc3.com'],
@@ -180,10 +186,12 @@ describe('ProviderFactory', () => {
     it('should create FailoverProvider when all fallbacks are empty', () => {
       const primaryUrl = 'http://rpc1.com';
       const fallbackUrls = ['', '  ', null as any, undefined as any];
-      
+
       const provider = ProviderFactory.createOptimalProvider(primaryUrl, fallbackUrls);
-      
-      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [primaryUrl] }));
+
+      expect(FailoverProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ rpcUrls: [primaryUrl] })
+      );
       expect((provider as any).isFailoverProvider).toBe(true);
     });
 
@@ -191,9 +199,9 @@ describe('ProviderFactory', () => {
       const primaryUrl = 'http://rpc1.com';
       const fallbackUrls = ['http://rpc2.com'];
       const options = { maxRetries: 5, name: 'OptimalProvider' };
-      
+
       ProviderFactory.createOptimalProvider(primaryUrl, fallbackUrls, options);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           maxRetries: 5,
@@ -206,10 +214,12 @@ describe('ProviderFactory', () => {
   describe('createFromConfig', () => {
     it('should create provider with minimal config', () => {
       const config = { primary: 'http://rpc1.com' };
-      
+
       ProviderFactory.createFromConfig(config);
-      
-      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [config.primary] }));
+
+      expect(FailoverProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ rpcUrls: [config.primary] })
+      );
     });
 
     it('should create FailoverProvider with fallbacks', () => {
@@ -217,9 +227,9 @@ describe('ProviderFactory', () => {
         primary: 'http://rpc1.com',
         fallbacks: ['http://rpc2.com', 'http://rpc3.com'],
       };
-      
+
       ProviderFactory.createFromConfig(config);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           rpcUrls: ['http://rpc1.com', 'http://rpc2.com', 'http://rpc3.com'],
@@ -236,9 +246,9 @@ describe('ProviderFactory', () => {
         retryDelay: 5000,
         requestTimeout: 120000,
       };
-      
+
       ProviderFactory.createFromConfig(config);
-      
+
       expect(FailoverProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'ConfigProvider',
@@ -254,10 +264,12 @@ describe('ProviderFactory', () => {
         primary: 'http://rpc1.com',
         name: 'TestProvider',
       };
-      
+
       ProviderFactory.createFromConfig(config);
-      
-      expect(FailoverProvider).toHaveBeenCalledWith(expect.objectContaining({ rpcUrls: [config.primary] }));
+
+      expect(FailoverProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ rpcUrls: [config.primary] })
+      );
     });
   });
 });

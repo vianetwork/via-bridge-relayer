@@ -26,17 +26,27 @@ import { GlobalHandler } from '../../../src/transaction/handlers/globalHandler';
 import { ContractAddresses, BridgeOrigin } from '../../../src/types/types';
 
 class TestHandler extends GlobalHandler {
-  public async handle(): Promise<boolean> { return false; }
+  public async handle(): Promise<boolean> {
+    return false;
+  }
   public exposeGetLastConfirmedBlockNumber(provider: ethers.Provider, confirmations: number) {
     return this.getLastConfirmedBlockNumber(provider, confirmations);
   }
   public exposeCheckTransactionReceipt(hash: string, provider: ethers.Provider) {
     return this.checkTransactionReceipt(hash, provider);
   }
-  public exposeGetOriginWallet() { return this.getOriginWallet(); }
-  public exposeGetDestinationWallet() { return this.getDestinationWallet(); }
-  protected override getOriginBridgeContract(): any { return { id: 'origin' }; }
-  protected override getDestinationBridgeContract(): any { return { id: 'dest' }; }
+  public exposeGetOriginWallet() {
+    return this.getOriginWallet();
+  }
+  public exposeGetDestinationWallet() {
+    return this.getDestinationWallet();
+  }
+  protected override getOriginBridgeContract(): any {
+    return { id: 'origin' };
+  }
+  protected override getDestinationBridgeContract(): any {
+    return { id: 'dest' };
+  }
 }
 
 describe('GlobalHandler', () => {
@@ -45,12 +55,13 @@ describe('GlobalHandler', () => {
     viaBridge: '0x2222222222222222222222222222222222222222',
   };
 
-  const makeProvider = (overrides: Partial<ethers.Provider> = {}): ethers.Provider => ({
-    getBlockNumber: jest.fn().mockResolvedValue(1000),
-    getTransactionReceipt: jest.fn(),
-    getTransaction: jest.fn(),
-    ...overrides,
-  } as unknown as ethers.Provider);
+  const makeProvider = (overrides: Partial<ethers.Provider> = {}): ethers.Provider =>
+    ({
+      getBlockNumber: jest.fn().mockResolvedValue(1000),
+      getTransactionReceipt: jest.fn(),
+      getTransaction: jest.fn(),
+      ...overrides,
+    }) as unknown as ethers.Provider;
 
   const makeRepos = () => ({
     transactionRepository: {} as any,
@@ -93,7 +104,9 @@ describe('GlobalHandler', () => {
   });
 
   test('getLastConfirmedBlockNumber subtracts confirmations', async () => {
-    const originProvider = makeProvider({ getBlockNumber: jest.fn().mockResolvedValue(123) } as any);
+    const originProvider = makeProvider({
+      getBlockNumber: jest.fn().mockResolvedValue(123),
+    } as any);
     const destinationProvider = makeProvider();
     const handler = new TestHandler(
       makeRepos().transactionRepository,
@@ -111,7 +124,9 @@ describe('GlobalHandler', () => {
   });
 
   test('checkTransactionReceipt returns false when no receipt', async () => {
-    const originProvider = makeProvider({ getTransactionReceipt: jest.fn().mockResolvedValue(null) } as any);
+    const originProvider = makeProvider({
+      getTransactionReceipt: jest.fn().mockResolvedValue(null),
+    } as any);
     const destinationProvider = makeProvider();
     const handler = new TestHandler(
       makeRepos().transactionRepository,
@@ -125,14 +140,17 @@ describe('GlobalHandler', () => {
       destinationProvider
     );
 
-    await expect(handler.exposeCheckTransactionReceipt('0xhash', originProvider)).resolves.toBe(false);
+    await expect(handler.exposeCheckTransactionReceipt('0xhash', originProvider)).resolves.toBe(
+      false
+    );
   });
 
   test('checkTransactionReceipt returns true for status 1, false for other', async () => {
     const originProvider = makeProvider({
-      getTransactionReceipt: jest.fn()
+      getTransactionReceipt: jest
+        .fn()
         .mockResolvedValueOnce({ status: 1 })
-        .mockResolvedValueOnce({ status: 0 })
+        .mockResolvedValueOnce({ status: 0 }),
     } as any);
     const destinationProvider = makeProvider();
     const handler = new TestHandler(

@@ -29,7 +29,10 @@ describe('hexTransformer', () => {
       const testCases = [
         { input: '0x00', expected: Buffer.from([0x00]) },
         { input: '0xff', expected: Buffer.from([0xff]) },
-        { input: '0x1234567890abcdef', expected: Buffer.from([0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef]) },
+        {
+          input: '0x1234567890abcdef',
+          expected: Buffer.from([0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef]),
+        },
       ];
 
       testCases.forEach(({ input, expected }) => {
@@ -67,7 +70,10 @@ describe('hexTransformer', () => {
       const testCases = [
         { input: Buffer.from([0x00]), expected: '0x00' },
         { input: Buffer.from([0xff]), expected: '0xff' },
-        { input: Buffer.from([0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef]), expected: '0x1234567890abcdef' },
+        {
+          input: Buffer.from([0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef]),
+          expected: '0x1234567890abcdef',
+        },
       ];
 
       testCases.forEach(({ input, expected }) => {

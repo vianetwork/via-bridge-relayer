@@ -7,9 +7,17 @@ import { VaultControllerUpdateHandler } from './finalize/vaultControllerUpdateHa
 import { WithdrawalStateUpdatedHandler } from './finalize/withdrawalStateUpdatedHandler';
 import { StalePendingTransactionHandler } from './stale/stalePendingTransactionHandler';
 
-
 export class HandlerFactory {
-  static createHandler(args: TransactionProcessorArgs): BridgeInitiatedHandler | BridgeFinalizeHandler | L1BatchNumberHandler | L1BatchFinalizedHandler | VaultControllerUpdateHandler | WithdrawalStateUpdatedHandler | StalePendingTransactionHandler {
+  static createHandler(
+    args: TransactionProcessorArgs
+  ):
+    | BridgeInitiatedHandler
+    | BridgeFinalizeHandler
+    | L1BatchNumberHandler
+    | L1BatchFinalizedHandler
+    | VaultControllerUpdateHandler
+    | WithdrawalStateUpdatedHandler
+    | StalePendingTransactionHandler {
     switch (args.status) {
       case TransactionProcessorStatus.New:
         return new BridgeInitiatedHandler(

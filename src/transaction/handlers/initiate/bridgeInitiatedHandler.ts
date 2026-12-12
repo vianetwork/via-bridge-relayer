@@ -5,32 +5,56 @@ import { GlobalHandler } from '../globalHandler';
 import { TransactionStatus, L1MessageSent, L2MessageSent } from '../../../entities';
 
 export class BridgeInitiatedHandler extends GlobalHandler {
-
   async handle(): Promise<boolean> {
-    const lastProcessedBlockFromDb = await this.transactionRepository.getLastProcessedBlock(this.origin);
+    const lastProcessedBlockFromDb = await this.transactionRepository.getLastProcessedBlock(
+      this.origin
+    );
     const lastProcessedBlock = Math.max(lastProcessedBlockFromDb, this.startingBlock);
 
     const limit = this.transactionBatchSize;
 
     if (this.origin === BridgeOrigin.Via) {
-      const safeBlock = await this.getLastConfirmedBlockNumber(this.originProvider, this.originBlockConfirmations);
-      const events = await this.l2MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, safeBlock, limit);
+      const safeBlock = await this.getLastConfirmedBlockNumber(
+        this.originProvider,
+        this.originBlockConfirmations
+      );
+      const events = await this.l2MessageSentRepository.getEventsSinceBlock(
+        lastProcessedBlock,
+        safeBlock,
+        limit
+      );
       return this.processNewBridgeInitiatedEvents(events);
     }
 
     // The inclusive cursor can return known hashes even when the bridge is idle.
-    const probe = await this.l1MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, Number.MAX_SAFE_INTEGER, limit);
+    const probe = await this.l1MessageSentRepository.getEventsSinceBlock(
+      lastProcessedBlock,
+      Number.MAX_SAFE_INTEGER,
+      limit
+    );
     for (const event of probe) {
-      if (await this.transactionRepository.findByBridgeInitiatedTransactionHash(event.transactionHash)) continue;
+      if (
+        await this.transactionRepository.findByBridgeInitiatedTransactionHash(event.transactionHash)
+      )
+        continue;
 
-      const safeBlock = await this.getLastConfirmedBlockNumber(this.originProvider, this.originBlockConfirmations);
-      const confirmed = await this.l1MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, safeBlock, limit);
+      const safeBlock = await this.getLastConfirmedBlockNumber(
+        this.originProvider,
+        this.originBlockConfirmations
+      );
+      const confirmed = await this.l1MessageSentRepository.getEventsSinceBlock(
+        lastProcessedBlock,
+        safeBlock,
+        limit
+      );
       return this.processNewBridgeInitiatedEvents(confirmed);
     }
     return false;
   }
 
-  private async processNewBridgeInitiatedEvents(events: Array<L1MessageSent | L2MessageSent>): Promise<boolean> {
+  private async processNewBridgeInitiatedEvents(
+    events: Array<L1MessageSent | L2MessageSent>
+  ): Promise<boolean> {
     let hasProcessed = false;
     for (const event of events) {
       try {
@@ -38,7 +62,8 @@ export class BridgeInitiatedHandler extends GlobalHandler {
 
         logger.debug('Processing event', { eventId: event.id, transactionHash });
 
-        const txExists = await this.transactionRepository.findByBridgeInitiatedTransactionHash(transactionHash);
+        const txExists =
+          await this.transactionRepository.findByBridgeInitiatedTransactionHash(transactionHash);
 
         if (txExists) {
           logger.debug('Transaction already exists, skipping:', { transactionHash });
@@ -51,17 +76,18 @@ export class BridgeInitiatedHandler extends GlobalHandler {
         if (alreadyRelayed) {
           logger.debug('Message already relayed on destination chain, skipping:', {
             transactionHash,
-            payloadHash: ethers.keccak256(payload)
+            payloadHash: ethers.keccak256(payload),
           });
           continue;
         }
 
         // Determine event type
-        const eventType = this.origin === BridgeOrigin.Ethereum ? 'DepositMessageSent' : 'WithdrawalSent';
+        const eventType =
+          this.origin === BridgeOrigin.Ethereum ? 'DepositMessageSent' : 'WithdrawalSent';
 
         // Send transaction to destination
         const contractTx = await this.finalizeBridgeTransaction({ payload });
-        
+
         logger.info('Transaction sent successfully:', {
           bridgeTxHash: transactionHash,
           finalizedTxHash: contractTx.hash,
@@ -79,14 +105,13 @@ export class BridgeInitiatedHandler extends GlobalHandler {
         });
 
         hasProcessed = true;
-
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         const errorStack = error instanceof Error ? error.stack : undefined;
-        logger.error('Error processing event', { 
-          eventId: event.id, 
+        logger.error('Error processing event', {
+          eventId: event.id,
           error: errorMessage,
-          stack: errorStack 
+          stack: errorStack,
         });
         return false;
       }
@@ -94,10 +119,7 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     return hasProcessed;
   }
 
-  private async finalizeBridgeTransaction(
-    transaction: any,
-  ): Promise<any> {
-
+  private async finalizeBridgeTransaction(transaction: any): Promise<any> {
     const payload = transaction.payload;
 
     const bridgeContract = this.getDestinationBridgeContract();
@@ -119,11 +141,11 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     } catch (txError) {
       const errorMsg = txError instanceof Error ? txError.message : String(txError);
       const errorStack = txError instanceof Error ? txError.stack : undefined;
-      logger.error('Failed to send transaction', { 
-        error: errorMsg, 
+      logger.error('Failed to send transaction', {
+        error: errorMsg,
         stack: errorStack,
         destinationChain,
-        walletAddress: wallet.address 
+        walletAddress: wallet.address,
       });
       throw txError;
     }
@@ -139,7 +161,7 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     } catch (error) {
       logger.warn('Failed to check message relay status, proceeding with relay', {
         payloadHash,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
       return false;
     }

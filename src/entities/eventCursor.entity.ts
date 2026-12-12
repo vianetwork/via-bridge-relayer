@@ -4,12 +4,12 @@ import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transforme
 
 @Entity({ name: 'event_cursors' })
 export class EventCursor extends BaseEntity<string> {
-    @PrimaryColumn()
-    public readonly eventName!: string;
+  @PrimaryColumn()
+  public readonly eventName!: string;
 
-    @Column({ type: 'bigint', transformer: bigIntNumberTransformer, default: 0 })
-    public readonly lastProcessedVid!: number;
+  @Column({ type: 'bigint', transformer: bigIntNumberTransformer, default: 0 })
+  public readonly lastProcessedVid!: number;
 
-    @UpdateDateColumn()
-    public readonly updatedAt!: Date;
+  @UpdateDateColumn()
+  public readonly updatedAt!: Date;
 }

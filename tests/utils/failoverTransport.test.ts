@@ -6,7 +6,9 @@ test('a 401 standby gets one request and no network detection retries', async ()
   const rpcUrls = ['https://primary.example', 'https://standby.example'];
   const standby: string[] = [];
   let primaryDown = false;
-  jest.spyOn(ethers.FetchRequest.prototype, 'send').mockImplementation(async function (this: ethers.FetchRequest) {
+  jest.spyOn(ethers.FetchRequest.prototype, 'send').mockImplementation(async function (
+    this: ethers.FetchRequest
+  ) {
     const request = JSON.parse(ethers.toUtf8String(this.body!));
     const batch = Array.isArray(request) ? request : [request];
     if (this.url === rpcUrls[1]) {
@@ -15,9 +17,17 @@ test('a 401 standby gets one request and no network detection retries', async ()
     }
     if (primaryDown) return new ethers.FetchResponse(503, 'Unavailable', {}, null, this);
     const results = batch.map(({ id, method }) => ({
-      id, jsonrpc: '2.0', result: method === 'eth_chainId' ? '0x1' : '0x64',
+      id,
+      jsonrpc: '2.0',
+      result: method === 'eth_chainId' ? '0x1' : '0x64',
     }));
-    return new ethers.FetchResponse(200, 'OK', {}, ethers.toUtf8Bytes(JSON.stringify(results)), this);
+    return new ethers.FetchResponse(
+      200,
+      'OK',
+      {},
+      ethers.toUtf8Bytes(JSON.stringify(results)),
+      this
+    );
   });
   try {
     const provider = new FailoverProvider({ rpcUrls, maxRetries: 2 });
@@ -28,7 +38,11 @@ test('a 401 standby gets one request and no network detection retries', async ()
 
     primaryDown = true;
     const failure = expect(provider.getBlockNumber()).rejects.toMatchObject({
-      method: 'getBlockNumber', index: 1, attempt: 2, code: 'SERVER_ERROR', statusCode: 401,
+      method: 'getBlockNumber',
+      index: 1,
+      attempt: 2,
+      code: 'SERVER_ERROR',
+      statusCode: 401,
     });
     await jest.advanceTimersByTimeAsync(100);
     await failure;

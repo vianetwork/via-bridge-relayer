@@ -15,8 +15,7 @@ export class TransactionWorker extends Worker {
   }
 
   protected async runProcess(): Promise<void> {
-    const isNextBatchProcessed =
-      await this.transactionProcessor.processNextBatch();
+    const isNextBatchProcessed = await this.transactionProcessor.processNextBatch();
     if (!isNextBatchProcessed) {
       await waitFor(() => !this.currentProcessPromise, this.pollingInterval);
     }

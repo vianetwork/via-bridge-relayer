@@ -3,7 +3,11 @@ import { TransactionRepository } from '../../database/transaction.repository';
 import { DepositExecutedRepository } from '../../database/depositExecuted.repository';
 import { L2MessageSentRepository } from '../../database/l2MessageSent.repository';
 import { VaultControllerTransactionRepository } from '../../database/vaultControllerTransaction.repository';
-import { IL1MessageSentRepository, IMessageWithdrawalExecutedRepository, IWithdrawalStateUpdatedRepository } from '../../database/interfaces';
+import {
+  IL1MessageSentRepository,
+  IMessageWithdrawalExecutedRepository,
+  IWithdrawalStateUpdatedRepository,
+} from '../../database/interfaces';
 import { ContractAddresses, BridgeOrigin } from '../../types/types';
 import { ethers, AbiCoder } from 'ethers';
 import * as viaEthers from 'via-ethers';
@@ -89,15 +93,11 @@ export abstract class GlobalHandler implements Handler {
   }
 
   protected getOriginWallet(): L1NonceWallet | L2NonceWallet {
-    return this.origin === BridgeOrigin.Ethereum
-      ? this.getL1Wallet()
-      : this.getL2Wallet();
+    return this.origin === BridgeOrigin.Ethereum ? this.getL1Wallet() : this.getL2Wallet();
   }
 
   protected getDestinationWallet(): L1NonceWallet | L2NonceWallet {
-    return this.origin === BridgeOrigin.Ethereum
-      ? this.getL2Wallet()
-      : this.getL1Wallet();
+    return this.origin === BridgeOrigin.Ethereum ? this.getL2Wallet() : this.getL1Wallet();
   }
 
   protected getOriginBridgeContract(): ethers.Contract | viaEthers.Contract {
@@ -105,10 +105,7 @@ export abstract class GlobalHandler implements Handler {
       this.origin === BridgeOrigin.Ethereum
         ? this.contractAddresses.ethereumBridge
         : this.contractAddresses.viaBridge;
-    const abi =
-      this.origin === BridgeOrigin.Ethereum
-        ? ETHEREUM_BRIDGE_ABI
-        : VIA_BRIDGE_ABI;
+    const abi = this.origin === BridgeOrigin.Ethereum ? ETHEREUM_BRIDGE_ABI : VIA_BRIDGE_ABI;
 
     if (this.origin === BridgeOrigin.Ethereum) {
       return new ethers.Contract(address, abi, this.getL1Wallet());
@@ -122,10 +119,7 @@ export abstract class GlobalHandler implements Handler {
       this.origin === BridgeOrigin.Ethereum
         ? this.contractAddresses.viaBridge
         : this.contractAddresses.ethereumBridge;
-    const abi =
-      this.origin === BridgeOrigin.Ethereum
-        ? VIA_BRIDGE_ABI
-        : ETHEREUM_BRIDGE_ABI;
+    const abi = this.origin === BridgeOrigin.Ethereum ? VIA_BRIDGE_ABI : ETHEREUM_BRIDGE_ABI;
 
     if (this.origin === BridgeOrigin.Ethereum) {
       return new viaEthers.Contract(address, abi, this.getL2Wallet());
@@ -142,9 +136,7 @@ export abstract class GlobalHandler implements Handler {
         ? this.contractAddresses.l2BridgeMessageManager
         : this.contractAddresses.l1BridgeMessageManager;
     const abi =
-      this.origin === BridgeOrigin.Ethereum
-        ? L2_BRIDGE_MESSAGE_MANAGER
-        : L1_BRIDGE_MESSAGE_MANAGER;
+      this.origin === BridgeOrigin.Ethereum ? L2_BRIDGE_MESSAGE_MANAGER : L1_BRIDGE_MESSAGE_MANAGER;
 
     if (this.origin === BridgeOrigin.Ethereum) {
       return new viaEthers.Contract(address, abi, this.l2Provider);

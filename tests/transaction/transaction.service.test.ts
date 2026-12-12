@@ -1,4 +1,3 @@
-
 // Mock config first before imports
 jest.mock('../../src/utils/config', () => ({
   appConfig: {
@@ -16,7 +15,10 @@ jest.mock('../../src/utils/config', () => ({
 
 import { TransactionService } from '../../src/transaction/transaction.service';
 import { TransactionWorker } from '../../src/transaction/transaction.worker';
-import { TransactionProcessor, TransactionProcessorStatus } from '../../src/transaction/transaction.processor';
+import {
+  TransactionProcessor,
+  TransactionProcessorStatus,
+} from '../../src/transaction/transaction.processor';
 import { TransactionRepository } from '../../src/database/transaction.repository';
 import { DepositExecutedRepository } from '../../src/database/depositExecuted.repository';
 import { MessageWithdrawalExecutedRepository } from '../../src/database/messageWithdrawalExecuted.repository';
@@ -43,7 +45,9 @@ describe('TransactionService', () => {
   let mockL2MessageSentRepository: jest.Mocked<L2MessageSentRepository>;
 
   const mockTransactionWorker = TransactionWorker as jest.MockedClass<typeof TransactionWorker>;
-  const mockTransactionProcessor = TransactionProcessor as jest.MockedClass<typeof TransactionProcessor>;
+  const mockTransactionProcessor = TransactionProcessor as jest.MockedClass<
+    typeof TransactionProcessor
+  >;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -158,14 +162,14 @@ describe('TransactionService', () => {
       const calls = mockTransactionProcessor.mock.calls;
 
       // Check Ethereum workers have correct providers
-      calls.slice(0, 4).forEach(call => {
+      calls.slice(0, 4).forEach((call) => {
         expect(call[0].origin).toBe(BridgeOrigin.Ethereum);
         expect(call[0].originProvider).toBe(mockProviderEth);
         expect(call[0].destinationProvider).toBe(mockProviderVia);
       });
 
       // Check Via workers have correct providers
-      calls.slice(4, 8).forEach(call => {
+      calls.slice(4, 8).forEach((call) => {
         expect(call[0].origin).toBe(BridgeOrigin.Via);
         expect(call[0].originProvider).toBe(mockProviderVia);
         expect(call[0].destinationProvider).toBe(mockProviderEth);
@@ -173,10 +177,7 @@ describe('TransactionService', () => {
     });
 
     it('should pass polling interval to workers', () => {
-      expect(mockTransactionWorker).toHaveBeenCalledWith(
-        expect.any(Object),
-        5000
-      );
+      expect(mockTransactionWorker).toHaveBeenCalledWith(expect.any(Object), 5000);
     });
   });
 

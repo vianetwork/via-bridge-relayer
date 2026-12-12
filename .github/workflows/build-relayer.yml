@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Git reference (branch, commit, or tag) to build from"
+        description: 'Git reference (branch, commit, or tag) to build from'
         type: string
         required: false
       image_tag_suffix:
-        description: "Optional suffix to override tag name generation"
+        description: 'Optional suffix to override tag name generation'
         type: string
         required: false
 jobs:
@@ -50,7 +50,7 @@ jobs:
           docker buildx build -t via-bridge-relayer:${{ env.DOCKER_TAG }} .       
 
       - name: Publish image to registry
-        run: | 
+        run: |
           docker tag via-bridge-relayer:${{ env.DOCKER_TAG }} europe-west3-docker.pkg.dev/viaorg-prod-net-landing-0/via/via-bridge-relayer:${{ env.DOCKER_TAG }}
           docker push europe-west3-docker.pkg.dev/viaorg-prod-net-landing-0/via/via-bridge-relayer:${{ env.DOCKER_TAG }}
           echo "Image: europe-west3-docker.pkg.dev/viaorg-prod-net-landing-0/via/via-bridge-relayer:${{ env.DOCKER_TAG }}"

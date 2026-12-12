@@ -45,7 +45,7 @@ describe('BridgeSendFinalizeHandler', () => {
       depositMessageSentRepository: depositRepo,
       withdrawalSentRepository: withdrawalRepo,
       depositExecutedRepository: depositExecRepo,
-      messageWithdrawalExecutedRepository: withdrawalExecRepo
+      messageWithdrawalExecutedRepository: withdrawalExecRepo,
     } as any;
   };
 
@@ -63,7 +63,7 @@ describe('BridgeSendFinalizeHandler', () => {
       l2Vault: '0x0000000000000000000000000000000000000001',
       origin: BridgeOrigin.Ethereum,
       vaultNonce: 1,
-      payload: '0xpayload1'
+      payload: '0xpayload1',
     } as any;
 
     repos.transactionRepository.getTransactionsByStatus.mockResolvedValueOnce([tx]);
@@ -81,11 +81,19 @@ describe('BridgeSendFinalizeHandler', () => {
     ) as any;
 
     // Stub destination bridge contract
-    handler.getDestinationBridgeContract = () => ({ receiveMessage: jest.fn().mockResolvedValue({ hash: '0xfinal' }) });
+    handler.getDestinationBridgeContract = () => ({
+      receiveMessage: jest.fn().mockResolvedValue({ hash: '0xfinal' }),
+    });
 
     const res = await handler.handle();
     expect(res).toBe(true);
-    expect(repos.transactionRepository.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: TransactionStatus.Pending, finalizedTransactionHash: '0xfinal' }));
+    expect(repos.transactionRepository.update).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        status: TransactionStatus.Pending,
+        finalizedTransactionHash: '0xfinal',
+      })
+    );
   });
 
   test('handle updates transaction to Failed when processing throws', async () => {
@@ -102,7 +110,7 @@ describe('BridgeSendFinalizeHandler', () => {
       l2Vault: '0x0000000000000000000000000000000000000001',
       origin: BridgeOrigin.Ethereum,
       vaultNonce: 1,
-      payload: '0xpayload2'
+      payload: '0xpayload2',
     } as any;
 
     repos.transactionRepository.getTransactionsByStatus.mockResolvedValueOnce([tx]);
@@ -119,11 +127,16 @@ describe('BridgeSendFinalizeHandler', () => {
       destinationProvider
     ) as any;
 
-    handler.getDestinationBridgeContract = () => ({ receiveMessage: jest.fn().mockRejectedValue(new Error('fail')) });
+    handler.getDestinationBridgeContract = () => ({
+      receiveMessage: jest.fn().mockRejectedValue(new Error('fail')),
+    });
 
     const res = await handler.handle();
     expect(res).toBe(false);
-    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(2, TransactionStatus.Failed);
+    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(
+      2,
+      TransactionStatus.Failed
+    );
   });
 
   test('finalizeBridgeTransaction returns tx hash using destination bridge', async () => {
@@ -143,16 +156,18 @@ describe('BridgeSendFinalizeHandler', () => {
       destinationProvider
     ) as any;
 
-    handler.getDestinationBridgeContract = () => ({ receiveMessage: jest.fn().mockResolvedValue({ hash: '0xfinal2' }) });
+    handler.getDestinationBridgeContract = () => ({
+      receiveMessage: jest.fn().mockResolvedValue({ hash: '0xfinal2' }),
+    });
 
-    const tx = await handler["finalizeBridgeTransaction"]({
+    const tx = await handler['finalizeBridgeTransaction']({
       l2Vault: '0x0000000000000000000000000000000000000001',
       receiver: '0x0000000000000000000000000000000000000005',
       shares: 10,
       origin: BridgeOrigin.Ethereum,
       vaultNonce: 1,
       l1Vault: '0x0000000000000000000000000000000000000002',
-      payload: '0xpayload3'
+      payload: '0xpayload3',
     } as any);
     expect(tx.hash).toBe('0xfinal2');
   });
