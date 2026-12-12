@@ -1,20 +1,28 @@
-## What ❔
+<!--
+Reader comes in cold. Size body to change: one-line fix, few lines.
+Title in commit format. Say why change matters, not mechanism.
+-->
 
-<!-- What are the changes this PR brings about? -->
-<!-- Example: This PR adds a PR template to the repo. -->
-<!-- (For bigger PRs adding more context is appreciated) -->
+## What changes
 
-## Why ❔
+<!-- What broke or was missing, what it cost, cause in plain words. Then each change as bullet: bold lead, full clause. -->
 
-<!-- Why are these changes done? What goal do they contribute to? What are the principles behind them? -->
-<!-- Example: PR templates ensure PR reviewers, observers, and future iterators are in context about the evolution of repos. -->
+## Limits
 
-## Checklist
+<!-- What this does not cover, trade-offs, follow-ups. -->
 
-<!-- Check your PR fulfills the following items. -->
-<!-- For draft PRs check the boxes as you complete them. -->
+## Donors
 
-- [ ] PR title corresponds to the body of PR (we generate changelog entries from PRs).
-- [ ] Tests for the changes have been added / updated.
-- [ ] Documentation comments have been added / updated.
-- [ ] Code has been formatted via `cargo fmt`.
+<!-- Established projects or code this follows or copies, with permalinks. "None fits" with what was checked. -->
+
+## Reviews
+
+<!-- Who reviewed, scores, findings fixed and declined with reason. -->
+
+## Checks
+
+<!-- Commands run and results: build, format:check, konsistent, check:dupes, tests. -->
+
+## After merge
+
+<!-- Image build, deploy, config or secret change, who does it. Omit if nothing. -->

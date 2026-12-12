@@ -1,7 +1,5 @@
 import 'reflect-metadata';
-import {
-  ContractAddresses,
-} from './types/types';
+import { ContractAddresses } from './types/types';
 import { TransactionService } from './transaction/transaction.service';
 import { TransactionRepository } from './database/transaction.repository';
 import { log } from './utils/logger';
@@ -16,8 +14,17 @@ import { relayerDataSource, graphDataSource } from './database/typeorm.config';
 import { ProviderFactory } from './utils/providerFactory';
 import { rpcErrorFields } from './utils/failoverProvider';
 import { appConfig } from './utils/config';
-import { IL1MessageSentRepository, IMessageWithdrawalExecutedRepository, IWithdrawalStateUpdatedRepository } from './database/interfaces';
-import { GraphQLClient, L1MessageSentGraphQLRepository, MessageWithdrawalExecutedGraphQLRepository, WithdrawalStateUpdatedGraphQLRepository } from './graphql';
+import {
+  IL1MessageSentRepository,
+  IMessageWithdrawalExecutedRepository,
+  IWithdrawalStateUpdatedRepository,
+} from './database/interfaces';
+import {
+  GraphQLClient,
+  L1MessageSentGraphQLRepository,
+  MessageWithdrawalExecutedGraphQLRepository,
+  WithdrawalStateUpdatedGraphQLRepository,
+} from './graphql';
 
 async function main() {
   log.info('🚀 Blockchain Bridge Monitor - Bridge Events (with Failover Providers)');
@@ -48,7 +55,7 @@ async function main() {
       name: 'ETH-Provider',
       maxRetries: 3,
       retryDelay: 1000,
-      requestTimeout: 30000
+      requestTimeout: 30000,
     });
 
     // Via Provider - use viaEthers.Provider for proper L2 transaction support
@@ -62,7 +69,9 @@ async function main() {
         log.info(`✅ ${chain} Provider connected - Block: ${block}`);
       } catch (error) {
         throw Object.assign(new Error('Provider connectivity test failed'), {
-          chain, method: 'getBlockNumber', ...rpcErrorFields(error),
+          chain,
+          method: 'getBlockNumber',
+          ...rpcErrorFields(error),
         });
       }
     };
@@ -70,7 +79,7 @@ async function main() {
 
     // Initialize database connections
     log.info('🔄 Initializing database connections...');
-    
+
     // Initialize relayer DataSource
     log.info('🔄 Connecting to relayer database...');
     if (!relayerDataSource.isInitialized) {
@@ -93,7 +102,9 @@ async function main() {
 
       // Create GraphQL-based repositories for L1
       l1MessageSentRepository = new L1MessageSentGraphQLRepository(graphqlClient);
-      messageWithdrawalExecutedRepository = new MessageWithdrawalExecutedGraphQLRepository(graphqlClient);
+      messageWithdrawalExecutedRepository = new MessageWithdrawalExecutedGraphQLRepository(
+        graphqlClient
+      );
       withdrawalStateUpdatedRepository = new WithdrawalStateUpdatedGraphQLRepository(graphqlClient);
 
       // Connect GraphQL repositories (lightweight, just marks as connected)
@@ -152,9 +163,15 @@ async function main() {
       };
 
       // Verify all repositories are initialized
-      if (!transactionRepository || !depositExecutedRepository || !messageWithdrawalExecutedRepository ||
-          !l1MessageSentRepository || !l2MessageSentRepository || !vaultControllerTransactionRepository ||
-          !withdrawalStateUpdatedRepository) {
+      if (
+        !transactionRepository ||
+        !depositExecutedRepository ||
+        !messageWithdrawalExecutedRepository ||
+        !l1MessageSentRepository ||
+        !l2MessageSentRepository ||
+        !vaultControllerTransactionRepository ||
+        !withdrawalStateUpdatedRepository
+      ) {
         throw new Error('Failed to initialize all required repositories');
       }
 
@@ -179,7 +196,9 @@ async function main() {
     }
 
     if (!appConfig.ethereumBridgeAddress && !appConfig.viaBridgeAddress) {
-      log.error('❌ No bridge addresses configured. Please set ETHEREUM_BRIDGE_ADDRESS and/or VIA_BRIDGE_ADDRESS');
+      log.error(
+        '❌ No bridge addresses configured. Please set ETHEREUM_BRIDGE_ADDRESS and/or VIA_BRIDGE_ADDRESS'
+      );
       process.exit(1);
     }
 
@@ -245,7 +264,6 @@ async function main() {
     process.on('beforeExit', () => {
       log.info('📴 Process is about to exit...');
     });
-
   } catch (error) {
     log.error('💥 Failed to start Bridge Monitor:', error);
 

@@ -45,10 +45,14 @@ describe('TransactionRepository', () => {
     };
 
     // Mock the BaseRepository prototype methods
-    jest.spyOn(BaseRepository.prototype, 'getRepository').mockImplementation(mockBaseRepository.getRepository);
+    jest
+      .spyOn(BaseRepository.prototype, 'getRepository')
+      .mockImplementation(mockBaseRepository.getRepository);
     jest.spyOn(BaseRepository.prototype, 'create').mockImplementation(mockBaseRepository.create);
     jest.spyOn(BaseRepository.prototype, 'update').mockImplementation(mockBaseRepository.update);
-    jest.spyOn(BaseRepository.prototype, 'findMany').mockImplementation(mockBaseRepository.findMany);
+    jest
+      .spyOn(BaseRepository.prototype, 'findMany')
+      .mockImplementation(mockBaseRepository.findMany);
     Object.defineProperty(BaseRepository.prototype, 'isConnected', {
       get: () => mockBaseRepository.isConnected,
       configurable: true,
@@ -71,7 +75,7 @@ describe('TransactionRepository', () => {
         origin: BridgeOrigin.Ethereum,
         eventType: 'Deposit',
         subgraphId: 'sub-1',
-        originBlockNumber: 100
+        originBlockNumber: 100,
       };
       const createdTransaction = { id: 1, ...transactionData };
 
@@ -214,11 +218,23 @@ describe('TransactionRepository', () => {
       const result = await repository.getLastFinalizedBlock(BridgeOrigin.Ethereum);
 
       expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
-      expect(mockQueryBuilder.select).toHaveBeenCalledWith('MAX(transaction.blockNumber)', 'maxBlock');
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', { origin: BridgeOrigin.Ethereum });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.status IN (:...statuses)', {
-        statuses: [TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated],
+      expect(mockQueryBuilder.select).toHaveBeenCalledWith(
+        'MAX(transaction.blockNumber)',
+        'maxBlock'
+      );
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', {
+        origin: BridgeOrigin.Ethereum,
       });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'transaction.status IN (:...statuses)',
+        {
+          statuses: [
+            TransactionStatus.Finalized,
+            TransactionStatus.L1BatchFinalized,
+            TransactionStatus.VaultUpdated,
+          ],
+        }
+      );
       expect(result).toBe(100);
     });
 

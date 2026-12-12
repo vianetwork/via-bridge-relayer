@@ -101,8 +101,12 @@ export class AppConfig {
       // Contract Addresses (Required)
       this.ethereumBridgeAddress = this.getRequiredString('ETHEREUM_BRIDGE_ADDRESS');
       this.viaBridgeAddress = this.getRequiredString('VIA_BRIDGE_ADDRESS');
-      this.l1BridgeMessageManagerAddress = this.getRequiredString('L1_BRIDGE_MESSAGE_MANAGER_ADDRESS');
-      this.l2BridgeMessageManagerAddress = this.getRequiredString('L2_BRIDGE_MESSAGE_MANAGER_ADDRESS');
+      this.l1BridgeMessageManagerAddress = this.getRequiredString(
+        'L1_BRIDGE_MESSAGE_MANAGER_ADDRESS'
+      );
+      this.l2BridgeMessageManagerAddress = this.getRequiredString(
+        'L2_BRIDGE_MESSAGE_MANAGER_ADDRESS'
+      );
 
       // Relayer Configuration (Required)
       this.relayerPrivateKey = this.getRequiredString('RELAYER_PRIVATE_KEY');
@@ -112,7 +116,10 @@ export class AppConfig {
       this.workerPollingInterval = this.getNumber('WORKER_POLLING_INTERVAL', 5000);
       this.ethWaitBlockConfirmations = this.getNumber('ETH_WAIT_BLOCK_CONFIRMATIONS', 6);
       this.viaWaitBlockConfirmations = this.getNumber('VIA_WAIT_BLOCK_CONFIRMATIONS', 0);
-      this.withdrawalFinalizationConfirmations = this.getNumber('WITHDRAWAL_FINALIZATION_CONFIRMATIONS', 12);
+      this.withdrawalFinalizationConfirmations = this.getNumber(
+        'WITHDRAWAL_FINALIZATION_CONFIRMATIONS',
+        12
+      );
       this.transactionBatchSize = this.getNumber('TRANSACTION_BATCH_SIZE', 25);
       this.refundInterval = this.getNumber('REFUND_INTERVAL', 60000);
       this.ethStartingBlock = this.getNumber('ETH_STARTING_BLOCK', 0);
@@ -125,10 +132,22 @@ export class AppConfig {
       this.l2GasPerPubdata = this.getBigInt('L2_GAS_PER_PUBDATA', 800n);
 
       // Event Names
-      this.ethBridgeInitiatedEvent = this.getString('ETH_BRIDGE_INITIATED_EVENT', 'BridgeInitiated');
-      this.ethBridgeFinalizedEvent = this.getString('ETH_BRIDGE_FINALIZED_EVENT', 'BridgeFinalized');
-      this.viaBridgeInitiatedEvent = this.getString('VIA_BRIDGE_INITIATED_EVENT', 'BridgeInitiated');
-      this.viaBridgeFinalizedEvent = this.getString('VIA_BRIDGE_FINALIZED_EVENT', 'BridgeFinalized');
+      this.ethBridgeInitiatedEvent = this.getString(
+        'ETH_BRIDGE_INITIATED_EVENT',
+        'BridgeInitiated'
+      );
+      this.ethBridgeFinalizedEvent = this.getString(
+        'ETH_BRIDGE_FINALIZED_EVENT',
+        'BridgeFinalized'
+      );
+      this.viaBridgeInitiatedEvent = this.getString(
+        'VIA_BRIDGE_INITIATED_EVENT',
+        'BridgeInitiated'
+      );
+      this.viaBridgeFinalizedEvent = this.getString(
+        'VIA_BRIDGE_FINALIZED_EVENT',
+        'BridgeFinalized'
+      );
 
       // Relayer Database Configuration
       this.databaseUrl = this.getEnvVar('DATABASE_URL');
@@ -138,7 +157,10 @@ export class AppConfig {
       this.databasePassword = this.getString('DATABASE_PASSWORD', 'postgres');
       this.databaseName = this.getString('DATABASE_NAME', 'via_relayer');
       this.databaseConnectionPoolSize = this.getNumber('DATABASE_CONNECTION_POOL_SIZE', 100);
-      this.databaseConnectionIdleTimeoutMs = this.getNumber('DATABASE_CONNECTION_IDLE_TIMEOUT_MS', 12000);
+      this.databaseConnectionIdleTimeoutMs = this.getNumber(
+        'DATABASE_CONNECTION_IDLE_TIMEOUT_MS',
+        12000
+      );
 
       // Graph Database Configuration (falls back to relayer DB settings if not provided)
       this.graphDatabaseUrl = this.getEnvVar('GRAPH_DATABASE_URL');
@@ -147,7 +169,10 @@ export class AppConfig {
       this.graphDatabaseUser = this.getString('GRAPH_DATABASE_USER', this.databaseUser);
       this.graphDatabasePassword = this.getString('GRAPH_DATABASE_PASSWORD', this.databasePassword);
       this.graphDatabaseName = this.getString('GRAPH_DATABASE_NAME', this.databaseName);
-      this.graphDatabaseConnectionPoolSize = this.getNumber('GRAPH_DATABASE_CONNECTION_POOL_SIZE', 50);
+      this.graphDatabaseConnectionPoolSize = this.getNumber(
+        'GRAPH_DATABASE_CONNECTION_POOL_SIZE',
+        50
+      );
 
       // Graph Database Schemas
       this.l1GraphSchema = this.getString('L1_GRAPH_SCHEMA', 'sgd3');
@@ -168,9 +193,10 @@ export class AppConfig {
 
       // Validate configuration
       this.validateConfiguration();
-
     } catch (error) {
-      throw new Error(`Configuration Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(
+        `Configuration Error: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
     }
   }
 
@@ -255,7 +281,9 @@ export class AppConfig {
       if (lowercased === 'false' || lowercased === '0' || lowercased === 'no') {
         return false;
       }
-      throw new Error(`Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no), got: ${value}`);
+      throw new Error(
+        `Environment variable ${key} must be a valid boolean (true/false, 1/0, yes/no), got: ${value}`
+      );
     }
     if (defaultValue !== undefined) {
       return defaultValue;
@@ -274,8 +302,8 @@ export class AppConfig {
 
     return value
       .split(',')
-      .map(item => item.trim())
-      .filter(item => item.length > 0);
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
   }
 
   /**
@@ -326,8 +354,14 @@ export class AppConfig {
     // Validate Ethereum addresses
     this.validateEthereumAddress(this.ethereumBridgeAddress, 'ETHEREUM_BRIDGE_ADDRESS');
     this.validateEthereumAddress(this.viaBridgeAddress, 'VIA_BRIDGE_ADDRESS');
-    this.validateEthereumAddress(this.l1BridgeMessageManagerAddress, 'L1_BRIDGE_MESSAGE_MANAGER_ADDRESS');
-    this.validateEthereumAddress(this.l2BridgeMessageManagerAddress, 'L2_BRIDGE_MESSAGE_MANAGER_ADDRESS');
+    this.validateEthereumAddress(
+      this.l1BridgeMessageManagerAddress,
+      'L1_BRIDGE_MESSAGE_MANAGER_ADDRESS'
+    );
+    this.validateEthereumAddress(
+      this.l2BridgeMessageManagerAddress,
+      'L2_BRIDGE_MESSAGE_MANAGER_ADDRESS'
+    );
 
     // Validate URLs
     this.validateUrl(this.ethUrl, 'ETH_URL');
@@ -503,4 +537,4 @@ export const getRequiredEnvVar = (key: string): string => {
     throw new Error(`Required environment variable ${key} is not set`);
   }
   return value;
-}; 
+};

@@ -44,9 +44,7 @@ export interface IMessageWithdrawalExecutedRepository {
    * Get message withdrawal executed events by transaction hashes
    * @param transactionHashes - Array of transaction hashes to search for
    */
-  getEventsByTransactionHashes(
-    transactionHashes: string[]
-  ): Promise<MessageWithdrawalExecuted[]>;
+  getEventsByTransactionHashes(transactionHashes: string[]): Promise<MessageWithdrawalExecuted[]>;
 }
 
 /**

@@ -10,10 +10,13 @@ import {
 import { relayerDataSource, graphDataSource } from './typeorm.config';
 
 // Track disconnect state per DataSource
-const dataSourceDisconnectState = new Map<DataSource, {
-  isDisconnecting: boolean;
-  disconnectPromise: Promise<void> | null;
-}>();
+const dataSourceDisconnectState = new Map<
+  DataSource,
+  {
+    isDisconnecting: boolean;
+    disconnectPromise: Promise<void> | null;
+  }
+>();
 
 export abstract class BaseRepository<T extends ObjectLiteral> {
   protected dataSource: DataSource;
@@ -43,7 +46,8 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
       this.repository = this.dataSource.getRepository(this.entityClass);
       this.isConnected = true;
     } catch (error) {
-      const isTestEnvironment = process.env.NODE_ENV === 'test' ||
+      const isTestEnvironment =
+        process.env.NODE_ENV === 'test' ||
         process.env.JEST_WORKER_ID !== undefined ||
         typeof (global as any).describe === 'function';
 
@@ -71,7 +75,8 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
     }
 
     state.isDisconnecting = true;
-    state.disconnectPromise = this.dataSource.destroy()
+    state.disconnectPromise = this.dataSource
+      .destroy()
       .catch((error) => {
         console.error('❌ Error disconnecting from database:', error);
       })

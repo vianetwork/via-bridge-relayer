@@ -20,15 +20,14 @@ export const decodeEthInitiatedLog = (
   contractAddress: string,
   provider: ethers.Provider
 ): BridgeInitiatedEvent => {
-  const contract = new ethers.Contract(
-    contractAddress,
-    ETHEREUM_BRIDGE_ABI,
-    provider
-  );
+  const contract = new ethers.Contract(contractAddress, ETHEREUM_BRIDGE_ABI, provider);
   const data = event.log?.data ?? event.data;
   const topics = event.log?.topics ?? event.topics;
-  const [tokenAddress, amount, from, to, value] =
-    contract.interface.decodeEventLog(event.fragment.name, data, topics);
+  const [tokenAddress, amount, from, to, value] = contract.interface.decodeEventLog(
+    event.fragment.name,
+    data,
+    topics
+  );
   const contractEvent: BridgeInitiatedEvent = {
     eventName: event.fragment.name,
     args: {
@@ -52,11 +51,7 @@ export const decodeViaInitiatedLog = (
   contractAddress: string,
   provider: ethers.Provider
 ): BridgeInitiatedEvent => {
-  const contract = new ethers.Contract(
-    contractAddress,
-    VIA_BRIDGE_ABI,
-    provider
-  );
+  const contract = new ethers.Contract(contractAddress, VIA_BRIDGE_ABI, provider);
   const data = event.log?.data ?? event.data;
   const topics = event.log?.topics ?? event.topics;
   const [viaTokenAddress, ethTokenAddress, amount, from, to, value] =
@@ -96,11 +91,7 @@ export const decodeEthFinalizedLog = (
   contractAddress: string,
   provider: ethers.Provider
 ): BridgeFinalizedEvent => {
-  const contract = new ethers.Contract(
-    contractAddress,
-    ETHEREUM_BRIDGE_ABI,
-    provider
-  );
+  const contract = new ethers.Contract(contractAddress, ETHEREUM_BRIDGE_ABI, provider);
   const data = event.log?.data ?? event.data;
   const topics = event.log?.topics ?? event.topics;
   const [tokenAddress, amount, to] = contract.interface.decodeEventLog(
@@ -129,11 +120,7 @@ export const decodeViaFinalizedLog = (
   contractAddress: string,
   provider: ethers.Provider
 ): BridgeFinalizedEvent => {
-  const contract = new ethers.Contract(
-    contractAddress,
-    VIA_BRIDGE_ABI,
-    provider
-  );
+  const contract = new ethers.Contract(contractAddress, VIA_BRIDGE_ABI, provider);
   const data = event.log?.data ?? event.data;
   const topics = event.log?.topics ?? event.topics;
   const [tokenAddress, amount, to] = contract.interface.decodeEventLog(

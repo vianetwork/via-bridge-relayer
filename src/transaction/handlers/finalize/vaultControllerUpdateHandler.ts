@@ -31,7 +31,6 @@ interface BatchGroup {
  * updateWithdrawalState to the appropriate vault contract for each group.
  */
 export class VaultControllerUpdateHandler extends GlobalHandler {
-
   async handle(): Promise<boolean> {
     // This handler only applies to Via origin transactions
     if (this.origin !== BridgeOrigin.Via) {
@@ -48,20 +47,27 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
       return false;
     }
 
-    logger.debug('Processing finalized transactions with l1BatchNumber for VaultController update', {
-      count: transactions.length
-    });
+    logger.debug(
+      'Processing finalized transactions with l1BatchNumber for VaultController update',
+      {
+        count: transactions.length,
+      }
+    );
 
     // Get all finalized transaction hashes to fetch withdrawal events
-    const finalizedHashes = transactions.map(tx => tx.finalizedTransactionHash);
+    const finalizedHashes = transactions.map((tx) => tx.finalizedTransactionHash);
 
     // Fetch all withdrawal events upfront
-    const withdrawalEvents = await this.messageWithdrawalExecutedRepository.getEventsByTransactionHashes(finalizedHashes);
+    const withdrawalEvents =
+      await this.messageWithdrawalExecutedRepository.getEventsByTransactionHashes(finalizedHashes);
 
     if (withdrawalEvents.length === 0) {
-      logger.warn('No withdrawal events found for any transactions - check if subgraph has indexed the L1 transactions', {
-        finalizedHashes
-      });
+      logger.warn(
+        'No withdrawal events found for any transactions - check if subgraph has indexed the L1 transactions',
+        {
+          finalizedHashes,
+        }
+      );
       return false;
     }
 
@@ -93,7 +99,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         logger.warn('No withdrawal event found for transaction - skipping', {
           transactionId: tx.id,
           finalizedTransactionHash: tx.finalizedTransactionHash,
-          l1BatchNumber: tx.l1BatchNumber
+          l1BatchNumber: tx.l1BatchNumber,
         });
         continue;
       }
@@ -110,7 +116,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           l1BatchNumber: tx.l1BatchNumber,
           l1VaultAddress,
           transactions: [tx],
-          withdrawalEvents: [event]
+          withdrawalEvents: [event],
         });
       }
     }
@@ -130,36 +136,34 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           l1BatchNumber,
           l1VaultAddress,
           transactionCount: transactions.length,
-          withdrawalEventsCount: withdrawalEvents.length
+          withdrawalEventsCount: withdrawalEvents.length,
         });
 
         logger.debug('Withdrawal events for batch', {
           l1BatchNumber,
           l1VaultAddress,
-          events: withdrawalEvents.map(e => ({
+          events: withdrawalEvents.map((e) => ({
             id: e.id,
             txHash: e.transactionHash,
             vaultNonce: e.vaultNonce,
             shares: e.shares,
-            l1Vault: e.l1Vault
-          }))
+            l1Vault: e.l1Vault,
+          })),
         });
 
         // Filter out withdrawals that have already been processed on L1
-        const { pendingEvents, alreadyProcessedEvents } = await this.filterAlreadyProcessedWithdrawals(
-          withdrawalEvents,
-          l1VaultAddress
-        );
+        const { pendingEvents, alreadyProcessedEvents } =
+          await this.filterAlreadyProcessedWithdrawals(withdrawalEvents, l1VaultAddress);
 
         // Update status for transactions whose withdrawals are already processed
         if (alreadyProcessedEvents.length > 0) {
           const alreadyProcessedTxHashes = new Set(
-            alreadyProcessedEvents.map(e => e.transactionHash.toLowerCase())
+            alreadyProcessedEvents.map((e) => e.transactionHash.toLowerCase())
           );
-          const alreadyProcessedTxs = transactions.filter(tx =>
+          const alreadyProcessedTxs = transactions.filter((tx) =>
             alreadyProcessedTxHashes.has(tx.finalizedTransactionHash.toLowerCase())
           );
-          const alreadyProcessedIds = alreadyProcessedTxs.map(tx => tx.id as number);
+          const alreadyProcessedIds = alreadyProcessedTxs.map((tx) => tx.id as number);
 
           await this.transactionRepository.updateStatusBatch(
             alreadyProcessedIds,
@@ -168,7 +172,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
 
           logger.info('Updated already-processed transactions to VaultUpdated', {
             count: alreadyProcessedIds.length,
-            transactionIds: alreadyProcessedIds
+            transactionIds: alreadyProcessedIds,
           });
         }
 
@@ -176,17 +180,15 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         if (pendingEvents.length === 0) {
           logger.info('All withdrawals in batch already processed, skipping', {
             groupKey,
-            l1BatchNumber
+            l1BatchNumber,
           });
           hasProcessedItems = true;
           continue;
         }
 
         // Filter transactions to only include those with pending events
-        const pendingTxHashes = new Set(
-          pendingEvents.map(e => e.transactionHash.toLowerCase())
-        );
-        const pendingTransactions = transactions.filter(tx =>
+        const pendingTxHashes = new Set(pendingEvents.map((e) => e.transactionHash.toLowerCase()));
+        const pendingTransactions = transactions.filter((tx) =>
           pendingTxHashes.has(tx.finalizedTransactionHash.toLowerCase())
         );
 
@@ -196,7 +198,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           l1BatchNumber,
           l1VaultAddress,
           messageHashCount: messageHashes.length,
-          totalShares: totalShares.toString()
+          totalShares: totalShares.toString(),
         });
 
         const txHash = await this.callUpdateWithdrawalState(
@@ -206,43 +208,47 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           totalShares
         );
 
-        const vaultControllerTx = await this.vaultControllerTransactionRepository.createTransaction({
-          transactionHash: txHash,
-          l1BatchNumber,
-          totalShares: totalShares.toString(),
-          messageHashCount: messageHashes.length,
-          status: VaultControllerTransactionStatus.Pending
-        });
+        const vaultControllerTx = await this.vaultControllerTransactionRepository.createTransaction(
+          {
+            transactionHash: txHash,
+            l1BatchNumber,
+            totalShares: totalShares.toString(),
+            messageHashCount: messageHashes.length,
+            status: VaultControllerTransactionStatus.Pending,
+          }
+        );
 
         logger.info('Created VaultControllerTransaction record', {
           id: vaultControllerTx.id,
           transactionHash: txHash,
           l1BatchNumber,
-          status: 'Pending'
+          status: 'Pending',
         });
 
-        const pendingTransactionIds = pendingTransactions.map(tx => tx.id as number);
+        const pendingTransactionIds = pendingTransactions.map((tx) => tx.id as number);
         await this.transactionRepository.linkToVaultControllerTransaction(
           pendingTransactionIds,
           vaultControllerTx.id as number
         );
 
-        await this.transactionRepository.updateStatusBatch(pendingTransactionIds, TransactionStatus.VaultUpdated);
+        await this.transactionRepository.updateStatusBatch(
+          pendingTransactionIds,
+          TransactionStatus.VaultUpdated
+        );
 
         logger.info('Successfully updated VaultController for batch', {
           l1BatchNumber,
           transactionCount: pendingTransactions.length,
           messageHashCount: messageHashes.length,
-          vaultControllerTransactionId: vaultControllerTx.id
+          vaultControllerTransactionId: vaultControllerTx.id,
         });
 
         hasProcessedItems = true;
-
       } catch (error) {
         logger.error('Error processing batch for VaultController update', {
           groupKey,
           l1BatchNumber,
-          error: error instanceof Error ? error.message : String(error)
+          error: error instanceof Error ? error.message : String(error),
         });
       }
     }
@@ -250,13 +256,16 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
     return hasProcessedItems;
   }
 
-  private computeBatchData(events: MessageWithdrawalExecuted[]): { messageHashes: string[], totalShares: bigint } {
+  private computeBatchData(events: MessageWithdrawalExecuted[]): {
+    messageHashes: string[];
+    totalShares: bigint;
+  } {
     const messageHashes: string[] = [];
     let totalShares = 0n;
 
     for (const event of events) {
       const payload = ethers.AbiCoder.defaultAbiCoder().encode(
-        ["uint256", "uint8", "address", "address", "uint256"],
+        ['uint256', 'uint8', 'address', 'address', 'uint256'],
         [event.vaultNonce, 2, event.l1Vault, event.receiver, event.shares]
       );
       const messageHash = ethers.keccak256(payload);
@@ -291,7 +300,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
 
     for (const event of events) {
       const payload = ethers.AbiCoder.defaultAbiCoder().encode(
-        ["uint256", "uint8", "address", "address", "uint256"],
+        ['uint256', 'uint8', 'address', 'address', 'uint256'],
         [event.vaultNonce, 2, event.l1Vault, event.receiver, event.shares]
       );
       const messageHash = ethers.keccak256(payload);
@@ -304,7 +313,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           messageHash,
           existingBatchNumber: info.batchNumber.toString(),
           vaultNonce: event.vaultNonce,
-          transactionHash: event.transactionHash
+          transactionHash: event.transactionHash,
         });
         alreadyProcessedEvents.push(event);
       } else {
@@ -345,7 +354,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
     logger.debug('VaultController updateWithdrawalState transaction sent', {
       txHash: tx.hash,
       l1BatchNumber,
-      l1VaultAddress
+      l1VaultAddress,
     });
 
     const receipt = await tx.wait();
@@ -354,7 +363,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
       txHash: tx.hash,
       blockNumber: receipt.blockNumber,
       status: receipt.status,
-      l1VaultAddress
+      l1VaultAddress,
     });
 
     if (receipt.status !== 1) {

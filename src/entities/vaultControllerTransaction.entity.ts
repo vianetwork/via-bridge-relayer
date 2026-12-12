@@ -1,9 +1,4 @@
-import {
-  Entity,
-  Column,
-  Index,
-  OneToMany,
-} from 'typeorm';
+import { Entity, Column, Index, OneToMany } from 'typeorm';
 import { BaseEntity } from './base.entity';
 import { hash64HexTransformer } from '../transformers/hash64Hex.transformer';
 import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transformer';
@@ -36,6 +31,6 @@ export class VaultControllerTransaction extends BaseEntity {
   @Index()
   public readonly status!: VaultControllerTransactionStatus;
 
-  @OneToMany(() => Transaction, tx => tx.vaultControllerTransaction)
+  @OneToMany(() => Transaction, (tx) => tx.vaultControllerTransaction)
   public readonly transactions!: Transaction[];
 }

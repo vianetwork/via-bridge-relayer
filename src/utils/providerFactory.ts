@@ -19,12 +19,12 @@ export class ProviderFactory {
       retryDelay: 1000,
       requestTimeout: 30000,
       autoFailover: true,
-      ...options
+      ...options,
     };
-    
+
     return new FailoverProvider(config);
   }
-  
+
   /**
    * Create a failover provider from a comma-separated string of URLs
    */
@@ -32,19 +32,22 @@ export class ProviderFactory {
     urlString: string,
     options: Partial<FailoverProviderConfig> = {}
   ): FailoverProvider {
-    const urls = urlString.split(',').map(url => url.trim()).filter(url => url.length > 0);
-    
+    const urls = urlString
+      .split(',')
+      .map((url) => url.trim())
+      .filter((url) => url.length > 0);
+
     if (urls.length === 0) {
       throw new Error('No valid RPC URLs provided');
     }
-    
+
     if (urls.length === 1) {
       log.warn('Only one RPC URL provided, failover capabilities will be limited');
     }
-    
+
     return this.createFailoverProvider(urls, options);
   }
-  
+
   /**
    * Create a provider with automatic fallback configuration
    */
@@ -53,12 +56,12 @@ export class ProviderFactory {
     fallbackUrls: string[] = [],
     options: Partial<FailoverProviderConfig> = {}
   ): ethers.Provider {
-    const allUrls = [primaryUrl, ...fallbackUrls].filter(url => url && url.trim().length > 0);
-    
+    const allUrls = [primaryUrl, ...fallbackUrls].filter((url) => url && url.trim().length > 0);
+
     log.info(`Creating FailoverProvider with ${allUrls.length} endpoints`);
     return this.createFailoverProvider(allUrls, options);
   }
-  
+
   /**
    * Create providers from environment-based configuration
    */
@@ -70,15 +73,11 @@ export class ProviderFactory {
     retryDelay?: number;
     requestTimeout?: number;
   }): ethers.Provider {
-    return this.createOptimalProvider(
-      config.primary,
-      config.fallbacks || [],
-      {
-        name: config.name,
-        maxRetries: config.maxRetries,
-        retryDelay: config.retryDelay,
-        requestTimeout: config.requestTimeout
-      }
-    );
+    return this.createOptimalProvider(config.primary, config.fallbacks || [], {
+      name: config.name,
+      maxRetries: config.maxRetries,
+      retryDelay: config.retryDelay,
+      requestTimeout: config.requestTimeout,
+    });
   }
 }

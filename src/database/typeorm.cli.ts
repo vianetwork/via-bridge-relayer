@@ -6,10 +6,10 @@ import { RELAYER_ENTITIES } from '../entities';
 config();
 
 export default new DataSource({
-    type: 'postgres',
-    url: process.env.DATABASE_URL,
-    synchronize: false,
-    logging: true,
-    entities: RELAYER_ENTITIES,
-    migrations: ['src/migrations/*.ts'],
+  type: 'postgres',
+  url: process.env.DATABASE_URL,
+  synchronize: false,
+  logging: true,
+  entities: RELAYER_ENTITIES,
+  migrations: ['src/migrations/*.ts'],
 });

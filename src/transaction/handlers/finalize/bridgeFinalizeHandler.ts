@@ -6,14 +6,19 @@ import { DepositExecuted } from '../../../entities/depositExecuted.entity';
 import { MessageWithdrawalExecuted } from '../../../entities/messageWithdrawalExecuted.entity';
 
 export class BridgeFinalizeHandler extends GlobalHandler {
-
   async handle(): Promise<boolean> {
     if (this.origin === BridgeOrigin.Via) {
-      const pending = await this.transactionRepository.getTransactionsByStatus(TransactionStatus.Pending, this.origin, 1);
+      const pending = await this.transactionRepository.getTransactionsByStatus(
+        TransactionStatus.Pending,
+        this.origin,
+        1
+      );
       if (pending.length === 0) return false;
     }
 
-    const lastFinalizedBlockFromDb = await this.transactionRepository.getLastFinalizedBlock(this.origin);
+    const lastFinalizedBlockFromDb = await this.transactionRepository.getLastFinalizedBlock(
+      this.origin
+    );
     const lastFinalizedBlock = Math.max(lastFinalizedBlockFromDb, this.destinationStartingBlock);
     const currentBlock = await this.destinationProvider.getBlockNumber();
     const safeBlock = currentBlock - this.destinationBlockConfirmations;
@@ -24,7 +29,7 @@ export class BridgeFinalizeHandler extends GlobalHandler {
       destinationStartingBlock: this.destinationStartingBlock,
       lastFinalizedBlock,
       currentBlock,
-      safeBlock
+      safeBlock,
     });
 
     // Fetch executed events from Subgraph
@@ -38,13 +43,20 @@ export class BridgeFinalizeHandler extends GlobalHandler {
     return false;
   }
 
-  private async getNextBridgeExecutedEvents(lastBlock: number, safeBlock: number): Promise<Array<DepositExecuted | MessageWithdrawalExecuted>> {
+  private async getNextBridgeExecutedEvents(
+    lastBlock: number,
+    safeBlock: number
+  ): Promise<Array<DepositExecuted | MessageWithdrawalExecuted>> {
     const limit = this.transactionBatchSize;
 
     if (this.origin === BridgeOrigin.Ethereum) {
       return await this.depositExecutedRepository.getEventsSinceBlock(lastBlock, safeBlock, limit);
     } else {
-      return await this.messageWithdrawalExecutedRepository.getEventsSinceBlock(lastBlock, safeBlock, limit);
+      return await this.messageWithdrawalExecutedRepository.getEventsSinceBlock(
+        lastBlock,
+        safeBlock,
+        limit
+      );
     }
   }
 
@@ -56,7 +68,8 @@ export class BridgeFinalizeHandler extends GlobalHandler {
         const transactionHash = event.transactionHash;
         logger.debug('Processing execution event', { eventId: event.id, transactionHash });
 
-        const transaction = await this.transactionRepository.getTransactionByFinalizedHash(transactionHash);
+        const transaction =
+          await this.transactionRepository.getTransactionByFinalizedHash(transactionHash);
 
         if (transaction && transaction.status === TransactionStatus.Pending) {
           await this.transactionRepository.updateStatus(
@@ -67,13 +80,12 @@ export class BridgeFinalizeHandler extends GlobalHandler {
           logger.info('Transaction finalized via subgraph event', {
             bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
             finalizedTxHash: transactionHash,
-            finalizedEventId: event.id
+            finalizedEventId: event.id,
           });
           hasProcessedItems = true;
         } else {
           logger.debug('No pending transaction found for finalized hash', { transactionHash });
         }
-
       } catch (error) {
         logger.error('Error processing execution event', { eventId: event.id, error });
         // A later withdrawal would advance the exclusive cursor past this event.

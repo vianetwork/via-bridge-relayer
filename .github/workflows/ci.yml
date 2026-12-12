@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+
+# Adapted from via-bridge-frontend (explicit Node 24 because the relayer has no .nvmrc and Konsistent requires a newer Node than the image).
+# https://github.com/vianetwork/via-bridge-frontend/blob/79b9440117429e3b57b15f9c6f9d9bae2c275635/.github/workflows/ci.yml#L10-L39
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Gates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run format:check
+      - run: npm run konsistent
+      # npm test requires fixes for 19 tests on main.
+      - run: npm run check:dupes
+
+  # Adapted from via-bridge-frontend (limit zizmor to CI so publishing findings stay separate).
+  # https://github.com/vianetwork/via-bridge-frontend/blob/79b9440117429e3b57b15f9c6f9d9bae2c275635/.github/workflows/ci.yml#L44-L65
+  zizmor:
+    name: Run zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        env:
+          # Keep checked-out modules off the Python import path.
+          PYTHONSAFEPATH: '1'
+        with:
+          # Fail the job on findings instead of uploading SARIF.
+          inputs: .github/workflows/ci.yml
+          advanced-security: false
+          strict-collection: true
+          online-audits: false

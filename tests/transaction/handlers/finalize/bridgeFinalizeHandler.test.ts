@@ -16,7 +16,7 @@ jest.mock('../../../../src/utils/config', () => ({
     ethWaitBlockConfirmations: 2,
     viaWaitBlockConfirmations: 2,
     transactionBatchSize: 10,
-  }
+  },
 }));
 
 describe('BridgeFinalizeHandler', () => {
@@ -70,7 +70,9 @@ describe('BridgeFinalizeHandler', () => {
     );
     const res = await handler.handle();
     expect(res).toBe(false);
-    expect(repos.transactionRepository.getLastFinalizedBlock).toHaveBeenCalledWith(BridgeOrigin.Ethereum);
+    expect(repos.transactionRepository.getLastFinalizedBlock).toHaveBeenCalledWith(
+      BridgeOrigin.Ethereum
+    );
     expect(repos.depositExecutedRepository.getEventsSinceBlock).toHaveBeenCalled();
   });
 
@@ -83,7 +85,7 @@ describe('BridgeFinalizeHandler', () => {
     const mockEvent = {
       id: 'event-1',
       blockNumber: 150,
-      transactionHash: '0xfinalizedHash'
+      transactionHash: '0xfinalizedHash',
     };
     repos.depositExecutedRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
 
@@ -91,7 +93,7 @@ describe('BridgeFinalizeHandler', () => {
     repos.transactionRepository.getTransactionByFinalizedHash.mockResolvedValue({
       id: 1,
       status: TransactionStatus.Pending,
-      bridgeInitiatedTransactionHash: '0xinitHash'
+      bridgeInitiatedTransactionHash: '0xinitHash',
     });
 
     const handler = new BridgeFinalizeHandler(
@@ -111,8 +113,14 @@ describe('BridgeFinalizeHandler', () => {
     const res = await handler.handle();
 
     expect(res).toBe(true);
-    expect(repos.transactionRepository.getTransactionByFinalizedHash).toHaveBeenCalledWith('0xfinalizedHash');
-    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(1, TransactionStatus.Finalized, 150);
+    expect(repos.transactionRepository.getTransactionByFinalizedHash).toHaveBeenCalledWith(
+      '0xfinalizedHash'
+    );
+    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(
+      1,
+      TransactionStatus.Finalized,
+      150
+    );
   });
 
   test('does not update if transaction is not pending', async () => {
@@ -124,7 +132,7 @@ describe('BridgeFinalizeHandler', () => {
     const mockEvent = {
       id: 'event-1',
       blockNumber: 150,
-      transactionHash: '0xfinalizedHash'
+      transactionHash: '0xfinalizedHash',
     };
     repos.depositExecutedRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
 
@@ -132,7 +140,7 @@ describe('BridgeFinalizeHandler', () => {
     repos.transactionRepository.getTransactionByFinalizedHash.mockResolvedValue({
       id: 1,
       status: TransactionStatus.Finalized, // Already finalized
-      bridgeInitiatedTransactionHash: '0xinitHash'
+      bridgeInitiatedTransactionHash: '0xinitHash',
     });
 
     const handler = new BridgeFinalizeHandler(
@@ -166,7 +174,7 @@ describe('BridgeFinalizeHandler', () => {
     const mockEvent = {
       id: 'event-2',
       blockNumber: 160,
-      transactionHash: '0xfinalizedHashVia'
+      transactionHash: '0xfinalizedHashVia',
     };
     // Via origin uses withdrawal repo
     repos.messageWithdrawalExecutedRepository.getEventsSinceBlock.mockResolvedValue([mockEvent]);
@@ -175,7 +183,7 @@ describe('BridgeFinalizeHandler', () => {
     repos.transactionRepository.getTransactionByFinalizedHash.mockResolvedValue({
       id: 2,
       status: TransactionStatus.Pending,
-      bridgeInitiatedTransactionHash: '0xinitHashVia'
+      bridgeInitiatedTransactionHash: '0xinitHashVia',
     });
 
     const handler = new BridgeFinalizeHandler(
@@ -194,24 +202,37 @@ describe('BridgeFinalizeHandler', () => {
 
     expect(await handler.handle()).toBe(false);
     expect(repos.transactionRepository.getTransactionsByStatus).toHaveBeenCalledWith(
-      TransactionStatus.Pending, BridgeOrigin.Via, 1
+      TransactionStatus.Pending,
+      BridgeOrigin.Via,
+      1
     );
     for (const method of Object.values(destinationProvider)) expect(method).not.toHaveBeenCalled();
     expect(repos.messageWithdrawalExecutedRepository.getEventsSinceBlock).not.toHaveBeenCalled();
 
-    repos.transactionRepository.getTransactionsByStatus.mockResolvedValue([{ id: 2, status: TransactionStatus.Pending }]);
+    repos.transactionRepository.getTransactionsByStatus.mockResolvedValue([
+      { id: 2, status: TransactionStatus.Pending },
+    ]);
     expect(await handler.handle()).toBe(true);
     expect(destinationProvider.getBlockNumber).toHaveBeenCalledTimes(1);
-    expect(repos.messageWithdrawalExecutedRepository.getEventsSinceBlock).toHaveBeenCalledWith(100, 198, 10);
-    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(2, TransactionStatus.Finalized, 160);
+    expect(repos.messageWithdrawalExecutedRepository.getEventsSinceBlock).toHaveBeenCalledWith(
+      100,
+      198,
+      10
+    );
+    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(
+      2,
+      TransactionStatus.Finalized,
+      160
+    );
   });
 
   test('Via retries a failed withdrawal before finalizing a later block', async () => {
     const repos = makeRepos();
     const tx = repos.transactionRepository;
     tx.getTransactionsByStatus.mockResolvedValue([{ id: 1, status: TransactionStatus.Pending }]);
-    tx.getTransactionByFinalizedHash.mockImplementation(async hash => ({
-      id: hash === '0x01' ? 1 : 2, status: TransactionStatus.Pending,
+    tx.getTransactionByFinalizedHash.mockImplementation(async (hash) => ({
+      id: hash === '0x01' ? 1 : 2,
+      status: TransactionStatus.Pending,
     }));
     tx.updateStatus.mockRejectedValueOnce(new Error('write failed'));
     repos.messageWithdrawalExecutedRepository.getEventsSinceBlock.mockResolvedValue([
@@ -219,9 +240,17 @@ describe('BridgeFinalizeHandler', () => {
       { transactionHash: '0x02', blockNumber: 151 },
     ]);
     const handler = new BridgeFinalizeHandler(
-      tx as any, repos.depositExecutedRepository as any, repos.messageWithdrawalExecutedRepository as any,
-      repos.l1MessageSentRepository, repos.l2MessageSentRepository, {} as any, {} as any,
-      contractAddresses, BridgeOrigin.Via, makeProvider(), makeProvider()
+      tx as any,
+      repos.depositExecutedRepository as any,
+      repos.messageWithdrawalExecutedRepository as any,
+      repos.l1MessageSentRepository,
+      repos.l2MessageSentRepository,
+      {} as any,
+      {} as any,
+      contractAddresses,
+      BridgeOrigin.Via,
+      makeProvider(),
+      makeProvider()
     );
 
     expect(await handler.handle()).toBe(false);

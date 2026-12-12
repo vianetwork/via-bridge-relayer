@@ -1,5 +1,5 @@
 // Mock TypeORM decorators and classes for Jest tests
-const mockDecorator = () => (target, propertyKey) => { };
+const mockDecorator = () => (target, propertyKey) => {};
 const mockClassDecorator = () => (target) => target;
 
 module.exports = {

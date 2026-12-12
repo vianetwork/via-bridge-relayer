@@ -1,6 +1,10 @@
 import { log } from '../../src/utils/logger';
 import { ethers } from 'ethers';
-import { FailoverProvider, FailoverProviderConfig, rpcErrorFields } from '../../src/utils/failoverProvider';
+import {
+  FailoverProvider,
+  FailoverProviderConfig,
+  rpcErrorFields,
+} from '../../src/utils/failoverProvider';
 
 // Mock ethers
 jest.mock('ethers', () => ({
@@ -25,7 +29,7 @@ describe('FailoverProvider', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    
+
     // Reset mock implementations
     mockProviders = [];
     (ethers.JsonRpcProvider as jest.Mock).mockImplementation((url) => {
@@ -70,14 +74,18 @@ describe('FailoverProvider', () => {
   describe('constructor', () => {
     it('should throw error when no RPC URLs provided', () => {
       const invalidConfig = { ...config, rpcUrls: [] };
-      
-      expect(() => new FailoverProvider(invalidConfig)).toThrow('At least one RPC URL must be provided');
+
+      expect(() => new FailoverProvider(invalidConfig)).toThrow(
+        'At least one RPC URL must be provided'
+      );
     });
 
     it('only constructs the primary until failover', () => {
       new FailoverProvider(config);
       expect(ethers.JsonRpcProvider).toHaveBeenCalledTimes(1);
-      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(config.rpcUrls[0], undefined, { staticNetwork: true });
+      expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(config.rpcUrls[0], undefined, {
+        staticNetwork: true,
+      });
       expect(mockProviders[0].pollingInterval).toBe(12000);
     });
   });
@@ -85,16 +93,20 @@ describe('FailoverProvider', () => {
   describe('executeWithFailover', () => {
     it('should execute method successfully on first try', async () => {
       const provider = new FailoverProvider(config);
-      
+
       const result = await provider.getBlockNumber();
-      
+
       expect(result).toBe(12345);
       expect(mockProviders[0].getBlockNumber).toHaveBeenCalledTimes(1);
     });
 
     it('retries the primary while its network is unknown', async () => {
       const provider = new FailoverProvider(config);
-      Object.defineProperty(mockProviders[0], '_network', { get() { throw new Error('not ready'); } });
+      Object.defineProperty(mockProviders[0], '_network', {
+        get() {
+          throw new Error('not ready');
+        },
+      });
       mockProviders[0].getBlockNumber.mockRejectedValueOnce(new Error('network error'));
 
       await expect(provider.getBlockNumber()).resolves.toBe(12345);
@@ -104,66 +116,85 @@ describe('FailoverProvider', () => {
 
     it('should failover to next provider on network error', async () => {
       const provider = new FailoverProvider(config);
-      
+
       // Make first provider fail with network error
       mockProviders[0].getBlockNumber.mockRejectedValue(new Error('network error'));
-      
+
       const result = await provider.getBlockNumber();
-      
+
       expect(result).toBe(12345);
       expect(mockProviders[0].getBlockNumber).toHaveBeenCalledTimes(1);
       expect(mockProviders[1].getBlockNumber).toHaveBeenCalledTimes(1);
       const network = mockProviders[0]._network;
-      expect(ethers.JsonRpcProvider).toHaveBeenLastCalledWith(config.rpcUrls[1], network, { staticNetwork: network });
+      expect(ethers.JsonRpcProvider).toHaveBeenLastCalledWith(config.rpcUrls[1], network, {
+        staticNetwork: network,
+      });
       expect(mockProviders[1].pollingInterval).toBe(12000);
     });
 
     it('should handle timeout', async () => {
       const provider = new FailoverProvider({ ...config, requestTimeout: 50 });
-      
+
       // Make first provider hang
-      mockProviders[0].getBlockNumber.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)));
-      
+      mockProviders[0].getBlockNumber.mockImplementation(
+        () => new Promise((resolve) => setTimeout(resolve, 100))
+      );
+
       const result = await provider.getBlockNumber();
-      
+
       // Should failover to second provider
       expect(result).toBe(12345);
       expect(log.warn).toHaveBeenCalledWith('TestProvider: RPC request failed', {
-        method: 'getBlockNumber', index: 0, attempt: 1, code: 'TIMEOUT',
+        method: 'getBlockNumber',
+        index: 0,
+        attempt: 1,
+        code: 'TIMEOUT',
       });
     });
 
     it('drops unknown codes and does not invent startup metadata', () => {
-      expect(rpcErrorFields({ code: 'marker', shortMessage: 'marker' })).toEqual({ code: 'UNKNOWN_ERROR' });
+      expect(rpcErrorFields({ code: 'marker', shortMessage: 'marker' })).toEqual({
+        code: 'UNKNOWN_ERROR',
+      });
     });
 
     it('retries a single endpoint without logging remote text', async () => {
       const provider = new FailoverProvider({ ...config, rpcUrls: [config.rpcUrls[0]] });
-      
+
       const error = Object.assign(new Error('response /v2/marker'), {
-        code: 'SERVER_ERROR', shortMessage: 'server response 401 marker', response: { statusCode: 401 },
+        code: 'SERVER_ERROR',
+        shortMessage: 'server response 401 marker',
+        response: { statusCode: 401 },
       });
       mockProviders[0].getBlockNumber.mockRejectedValue(error);
       const failure = provider.getBlockNumber();
       await expect(failure).rejects.toMatchObject({
         message: 'TestProvider: getBlockNumber failed after 3 attempts',
-        method: 'getBlockNumber', index: 0, attempt: 3, code: error.code, statusCode: 401,
+        method: 'getBlockNumber',
+        index: 0,
+        attempt: 3,
+        code: error.code,
+        statusCode: 401,
       });
       expect(log.warn).toHaveBeenCalledWith('TestProvider: RPC request failed', {
-        method: 'getBlockNumber', index: 0, attempt: 1, code: error.code, statusCode: 401,
+        method: 'getBlockNumber',
+        index: 0,
+        attempt: 1,
+        code: error.code,
+        statusCode: 401,
       });
       expect(JSON.stringify((log.warn as jest.Mock).mock.calls)).not.toContain('marker');
     });
 
     it('should not failover on non-network errors when autoFailover is false', async () => {
       const provider = new FailoverProvider({ ...config, autoFailover: false });
-      
+
       mockProviders[0].getBlockNumber
         .mockRejectedValueOnce(new Error('Non-network error'))
         .mockResolvedValueOnce(12345);
-      
+
       const result = await provider.getBlockNumber();
-      
+
       expect(result).toBe(12345);
       expect(mockProviders).toHaveLength(1);
     });
@@ -186,21 +217,21 @@ describe('FailoverProvider', () => {
         new Error('too many requests'),
       ];
 
-      networkErrors.forEach(error => {
+      networkErrors.forEach((error) => {
         expect((provider as any).isNetworkError(error)).toBe(true);
       });
     });
 
     it('should identify network errors by code', () => {
       const networkErrorCodes = [429, 502, 503, 504, 520, 521, 522, 523, 524];
-      
-      networkErrorCodes.forEach(code => {
+
+      networkErrorCodes.forEach((code) => {
         const error = { code, message: 'Error' };
         expect((provider as any).isNetworkError(error)).toBe(true);
       });
 
       const specialCodes = ['TIMEOUT', 'NETWORK_ERROR', 'SERVER_ERROR'];
-      specialCodes.forEach(code => {
+      specialCodes.forEach((code) => {
         const error = { code, message: 'Error' };
         expect((provider as any).isNetworkError(error)).toBe(true);
       });
@@ -214,7 +245,7 @@ describe('FailoverProvider', () => {
         { code: 401, message: 'Unauthorized' },
       ];
 
-      nonNetworkErrors.forEach(error => {
+      nonNetworkErrors.forEach((error) => {
         expect((provider as any).isNetworkError(error)).toBe(false);
       });
     });
@@ -301,9 +332,9 @@ describe('FailoverProvider', () => {
     it('should resolve after specified time', async () => {
       const provider = new FailoverProvider(config);
       const start = Date.now();
-      
+
       await (provider as any).sleep(50);
-      
+
       const elapsed = Date.now() - start;
       expect(elapsed).toBeGreaterThanOrEqual(40); // Allow some variance
     });

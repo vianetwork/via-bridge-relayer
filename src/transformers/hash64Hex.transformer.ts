@@ -10,9 +10,7 @@ export const hash64HexTransformer: ValueTransformer = {
 
     // Validate that it's a 64-character hex string (32 bytes)
     if (cleanHex.length !== 64) {
-      throw new Error(
-        `Invalid hash length: expected 64 characters, got ${cleanHex.length}`
-      );
+      throw new Error(`Invalid hash length: expected 64 characters, got ${cleanHex.length}`);
     }
 
     return Buffer.from(cleanHex, 'hex');

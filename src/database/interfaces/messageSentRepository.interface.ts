@@ -28,11 +28,7 @@ export interface IMessageSentRepository<T = L1MessageSent | L2MessageSent> {
    * @param safeBlock - End block number (inclusive)
    * @param limit - Maximum number of events to return
    */
-  getEventsSinceBlock(
-    lastBlock: number,
-    safeBlock: number,
-    limit?: number
-  ): Promise<T[]>;
+  getEventsSinceBlock(lastBlock: number, safeBlock: number, limit?: number): Promise<T[]>;
 }
 
 export type IL1MessageSentRepository = IMessageSentRepository<L1MessageSent>;

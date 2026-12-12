@@ -25,51 +25,61 @@ test('Graph request failures do not expose invalid authorization headers', async
 test('Graph fetch errors keep the network code and omit the cause text', async () => {
   const { GraphQLClient } = await import('../../src/graphql/graphqlClient');
   const client = new GraphQLClient({ endpoint: 'https://graph.example', retryAttempts: 1 });
-  jest.spyOn(global, 'fetch').mockRejectedValue(Object.assign(new Error('marker'), {
-    cause: { code: 'ENOTFOUND', message: 'marker' },
-  }));
+  jest.spyOn(global, 'fetch').mockRejectedValue(
+    Object.assign(new Error('marker'), {
+      cause: { code: 'ENOTFOUND', message: 'marker' },
+    })
+  );
   await expect(client.query('query {}')).rejects.toThrow(/^Network error: ENOTFOUND$/);
 });
 
-test.each(['development', 'production'])('scrubs URLs before every %s transport writes', async mode => {
-  process.env = { ...originalEnv, NODE_ENV: mode, ENABLE_FILE_LOGGING: 'true' };
-  jest.resetModules();
-  const logger = (await import('../../src/utils/logger')).default;
-  const outputs = logger.transports.map(transport => {
-    const lines: string[] = [];
-    transport.log = (info, next) => {
-      lines.push(info[Symbol.for('message')]);
-      next();
-    };
-    return lines;
-  });
+test.each(['development', 'production'])(
+  'scrubs URLs before every %s transport writes',
+  async (mode) => {
+    process.env = { ...originalEnv, NODE_ENV: mode, ENABLE_FILE_LOGGING: 'true' };
+    jest.resetModules();
+    const logger = (await import('../../src/utils/logger')).default;
+    const outputs = logger.transports.map((transport) => {
+      const lines: string[] = [];
+      transport.log = (info, next) => {
+        lines.push(info[Symbol.for('message')]);
+        next();
+      };
+      return lines;
+    });
 
-  const url = 'https://markerUser:markerPass@rpc.example:8443/v2/markerPath?key=markerQuery#markerFragment';
-  const error = Object.assign(new Error(`requestUrl="${url}"`), {
-    info: { requestUrl: url, attempts: [url] },
-    cause: new Error(`retry ${url}`),
-  });
-  Object.assign(error, { self: error });
-  try {
-    logger.error(`failed ${url} and https://other.example?marker`, { error, stack: error.stack, amount: 1n });
-    logger.error('Unhandled Rejection', { reason: [url] });
-    logger.error('Provider connectivity test failed', error);
-    expect(outputs).toHaveLength(3);
-    for (const lines of outputs) {
-      expect(lines).toHaveLength(3);
-      for (const line of lines) {
-        expect(line).not.toContain('marker');
-        expect(line).toContain('https://rpc.example:8443');
+    const url =
+      'https://markerUser:markerPass@rpc.example:8443/v2/markerPath?key=markerQuery#markerFragment';
+    const error = Object.assign(new Error(`requestUrl="${url}"`), {
+      info: { requestUrl: url, attempts: [url] },
+      cause: new Error(`retry ${url}`),
+    });
+    Object.assign(error, { self: error });
+    try {
+      logger.error(`failed ${url} and https://other.example?marker`, {
+        error,
+        stack: error.stack,
+        amount: 1n,
+      });
+      logger.error('Unhandled Rejection', { reason: [url] });
+      logger.error('Provider connectivity test failed', error);
+      expect(outputs).toHaveLength(3);
+      for (const lines of outputs) {
+        expect(lines).toHaveLength(3);
+        for (const line of lines) {
+          expect(line).not.toContain('marker');
+          expect(line).toContain('https://rpc.example:8443');
+        }
+        expect(lines[0]).toContain('https://other.example');
+        expect(lines[0]).toContain('retry https://rpc.example:8443');
+        expect(lines[0]).toContain('requestUrl');
       }
-      expect(lines[0]).toContain('https://other.example');
-      expect(lines[0]).toContain('retry https://rpc.example:8443');
-      expect(lines[0]).toContain('requestUrl');
+      expect(error.info.requestUrl).toBe(url);
+    } finally {
+      logger.close();
     }
-    expect(error.info.requestUrl).toBe(url);
-  } finally {
-    logger.close();
   }
-});
+);
 
 test('scrubs URLs with any scheme length in linear time', async () => {
   process.env = { ...originalEnv, NODE_ENV: 'development' };

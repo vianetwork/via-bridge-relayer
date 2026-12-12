@@ -14,7 +14,10 @@ jest.mock('../../../src/utils/config', () => ({
 }));
 
 import { HandlerFactory } from '../../../src/transaction/handlers/handlerFactory';
-import { TransactionProcessorStatus, TransactionProcessorArgs } from '../../../src/transaction/transaction.processor';
+import {
+  TransactionProcessorStatus,
+  TransactionProcessorArgs,
+} from '../../../src/transaction/transaction.processor';
 import { BridgeOrigin } from '../../../src/types/types';
 
 const makeArgs = (status: TransactionProcessorStatus): TransactionProcessorArgs => ({

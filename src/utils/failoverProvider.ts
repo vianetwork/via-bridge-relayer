@@ -17,11 +17,27 @@ export interface FailoverProviderConfig {
 }
 
 const rpcCodes = new Set<ethers.ErrorCode>([
-  'NOT_IMPLEMENTED', 'UNSUPPORTED_OPERATION', 'NETWORK_ERROR', 'SERVER_ERROR', 'TIMEOUT',
-  'BAD_DATA', 'CANCELLED', 'BUFFER_OVERRUN', 'NUMERIC_FAULT', 'INVALID_ARGUMENT',
-  'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'CALL_EXCEPTION',
-  'INSUFFICIENT_FUNDS', 'NONCE_EXPIRED', 'REPLACEMENT_UNDERPRICED', 'TRANSACTION_REPLACED',
-  'UNCONFIGURED_NAME', 'OFFCHAIN_FAULT', 'ACTION_REJECTED',
+  'NOT_IMPLEMENTED',
+  'UNSUPPORTED_OPERATION',
+  'NETWORK_ERROR',
+  'SERVER_ERROR',
+  'TIMEOUT',
+  'BAD_DATA',
+  'CANCELLED',
+  'BUFFER_OVERRUN',
+  'NUMERIC_FAULT',
+  'INVALID_ARGUMENT',
+  'MISSING_ARGUMENT',
+  'UNEXPECTED_ARGUMENT',
+  'VALUE_MISMATCH',
+  'CALL_EXCEPTION',
+  'INSUFFICIENT_FUNDS',
+  'NONCE_EXPIRED',
+  'REPLACEMENT_UNDERPRICED',
+  'TRANSACTION_REPLACED',
+  'UNCONFIGURED_NAME',
+  'OFFCHAIN_FAULT',
+  'ACTION_REJECTED',
 ]);
 
 export function rpcErrorFields(error: unknown) {
@@ -44,7 +60,7 @@ export function rpcErrorFields(error: unknown) {
 /**
  * A robust ethers provider that automatically fails over to different RPC URLs
  * when the current provider encounters connection issues or errors.
- * 
+ *
  * This provider maintains full compatibility with ethers.Provider and can be used
  * as a drop-in replacement for JsonRpcProvider while providing enhanced reliability.
  */
@@ -58,20 +74,20 @@ export class FailoverProvider extends ethers.AbstractProvider {
   private autoFailover: boolean;
   private name: string;
   private readonly healthStatus: boolean[];
-  
+
   constructor(config: FailoverProviderConfig) {
     super();
-    
+
     if (!config.rpcUrls || config.rpcUrls.length === 0) {
       throw new Error('At least one RPC URL must be provided');
     }
-    
+
     this.maxRetries = config.maxRetries ?? 3;
     this.retryDelay = config.retryDelay ?? 1000;
     this.requestTimeout = config.requestTimeout ?? 30000;
     this.autoFailover = config.autoFailover ?? true;
     this.name = config.name ?? 'FailoverProvider';
-    
+
     this.#rpcUrls = [...config.rpcUrls];
     this.providers = [this.createProvider(this.#rpcUrls[0])];
     this.healthStatus = new Array(this.#rpcUrls.length).fill(true);
@@ -122,7 +138,7 @@ export class FailoverProvider extends ethers.AbstractProvider {
     method: (provider: ethers.JsonRpcProvider) => Promise<T>
   ): Promise<T> {
     let failure;
-    
+
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
       const index = this.currentProviderIndex;
       try {
@@ -132,45 +148,44 @@ export class FailoverProvider extends ethers.AbstractProvider {
             reject(Object.assign(new Error('RPC request timed out'), { code: 'TIMEOUT' }));
           }, this.requestTimeout);
         });
-        
+
         // Race between the actual request and timeout
-        const result = await Promise.race([
-          method(this.currentProvider),
-          timeoutPromise
-        ]);
-        
+        const result = await Promise.race([method(this.currentProvider), timeoutPromise]);
+
         // Mark provider as healthy on success
         this.healthStatus[index] = true;
-        
+
         return result;
-        
       } catch (error) {
         failure = { ...rpcErrorFields(error), method: methodName, index, attempt: attempt + 1 };
         log.warn(`${this.name}: RPC request failed`, failure);
 
-        const switched = this.autoFailover && this.isNetworkError(error) &&
-          index === this.currentProviderIndex && this.switchToNextProvider();
+        const switched =
+          this.autoFailover &&
+          this.isNetworkError(error) &&
+          index === this.currentProviderIndex &&
+          this.switchToNextProvider();
         if (!switched && attempt < this.maxRetries - 1) {
           await this.sleep(this.retryDelay);
         }
       }
     }
-    
+
     throw Object.assign(
       new Error(`${this.name}: ${methodName} failed after ${this.maxRetries} attempts`),
       failure
     );
   }
-  
+
   /**
    * Check if an error is a network/connection error that should trigger failover
    */
   private isNetworkError(error: any): boolean {
     if (!error) return false;
-    
+
     const errorMessage = error.message?.toLowerCase() || '';
     const errorCode = error.code;
-    
+
     // Network related errors
     const networkErrors = [
       'network error',
@@ -185,117 +200,144 @@ export class FailoverProvider extends ethers.AbstractProvider {
       'too many requests',
       'service unavailable',
       'bad gateway',
-      'gateway timeout'
+      'gateway timeout',
     ];
-    
+
     // HTTP status codes that should trigger failover
     const failoverCodes = [429, 502, 503, 504, 520, 521, 522, 523, 524];
-    
-    return networkErrors.some(errText => errorMessage.includes(errText)) ||
-           failoverCodes.includes(errorCode) ||
-           errorCode === 'TIMEOUT' ||
-           errorCode === 'NETWORK_ERROR' ||
-           errorCode === 'SERVER_ERROR';
+
+    return (
+      networkErrors.some((errText) => errorMessage.includes(errText)) ||
+      failoverCodes.includes(errorCode) ||
+      errorCode === 'TIMEOUT' ||
+      errorCode === 'NETWORK_ERROR' ||
+      errorCode === 'SERVER_ERROR'
+    );
   }
-  
+
   /**
    * Sleep utility
    */
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
-  
+
   // Override key ethers.Provider methods to use failover logic
-  
+
   async getBlockNumber(): Promise<number> {
     return this.executeWithFailover('getBlockNumber', (provider) => provider.getBlockNumber());
   }
-  
-  async getBlock(blockHashOrBlockTag: string | number, prefetchTxs?: boolean): Promise<ethers.Block | null> {
-    return this.executeWithFailover('getBlock', (provider) => provider.getBlock(blockHashOrBlockTag, prefetchTxs));
+
+  async getBlock(
+    blockHashOrBlockTag: string | number,
+    prefetchTxs?: boolean
+  ): Promise<ethers.Block | null> {
+    return this.executeWithFailover('getBlock', (provider) =>
+      provider.getBlock(blockHashOrBlockTag, prefetchTxs)
+    );
   }
-  
+
   async getTransaction(txHash: string): Promise<ethers.TransactionResponse | null> {
-    return this.executeWithFailover('getTransaction', (provider) => provider.getTransaction(txHash));
+    return this.executeWithFailover('getTransaction', (provider) =>
+      provider.getTransaction(txHash)
+    );
   }
-  
+
   async getTransactionReceipt(txHash: string): Promise<ethers.TransactionReceipt | null> {
-    return this.executeWithFailover('getTransactionReceipt', (provider) => provider.getTransactionReceipt(txHash));
+    return this.executeWithFailover('getTransactionReceipt', (provider) =>
+      provider.getTransactionReceipt(txHash)
+    );
   }
-  
+
   async getBalance(address: string, blockTag?: ethers.BlockTag): Promise<bigint> {
-    return this.executeWithFailover('getBalance', (provider) => provider.getBalance(address, blockTag));
+    return this.executeWithFailover('getBalance', (provider) =>
+      provider.getBalance(address, blockTag)
+    );
   }
-  
+
   async getCode(address: string, blockTag?: ethers.BlockTag): Promise<string> {
     return this.executeWithFailover('getCode', (provider) => provider.getCode(address, blockTag));
   }
-  
-  async getStorage(address: string, position: ethers.BigNumberish, blockTag?: ethers.BlockTag): Promise<string> {
-    return this.executeWithFailover('getStorage', (provider) => provider.getStorage(address, position, blockTag));
+
+  async getStorage(
+    address: string,
+    position: ethers.BigNumberish,
+    blockTag?: ethers.BlockTag
+  ): Promise<string> {
+    return this.executeWithFailover('getStorage', (provider) =>
+      provider.getStorage(address, position, blockTag)
+    );
   }
-  
-  async getStorageAt(address: string, position: ethers.BigNumberish, blockTag?: ethers.BlockTag): Promise<string> {
+
+  async getStorageAt(
+    address: string,
+    position: ethers.BigNumberish,
+    blockTag?: ethers.BlockTag
+  ): Promise<string> {
     return this.getStorage(address, position, blockTag);
   }
-  
+
   async call(transaction: ethers.TransactionRequest, blockTag?: ethers.BlockTag): Promise<string> {
     const txRequest = blockTag ? { ...transaction, blockTag } : transaction;
     return this.executeWithFailover('call', (provider) => provider.call(txRequest));
   }
-  
+
   async estimateGas(transaction: ethers.TransactionRequest): Promise<bigint> {
     return this.executeWithFailover('estimateGas', (provider) => provider.estimateGas(transaction));
   }
-  
+
   async broadcastTransaction(signedTransaction: string): Promise<ethers.TransactionResponse> {
-    return this.executeWithFailover('broadcastTransaction', (provider) => provider.broadcastTransaction(signedTransaction));
+    return this.executeWithFailover('broadcastTransaction', (provider) =>
+      provider.broadcastTransaction(signedTransaction)
+    );
   }
-  
+
   async getLogs(filter: ethers.Filter | ethers.FilterByBlockHash): Promise<ethers.Log[]> {
     return this.executeWithFailover('getLogs', (provider) => provider.getLogs(filter));
   }
-  
+
   async getNetwork(): Promise<ethers.Network> {
     return this.executeWithFailover('getNetwork', (provider) => provider.getNetwork());
   }
-  
+
   async getFeeData(): Promise<ethers.FeeData> {
     return this.executeWithFailover('getFeeData', (provider) => provider.getFeeData());
   }
-  
+
   async getTransactionCount(address: string, blockTag?: ethers.BlockTag): Promise<number> {
-    return this.executeWithFailover('getTransactionCount', (provider) => provider.getTransactionCount(address, blockTag));
+    return this.executeWithFailover('getTransactionCount', (provider) =>
+      provider.getTransactionCount(address, blockTag)
+    );
   }
-  
+
   // Event handling methods
   async on(event: ethers.ProviderEvent, listener: ethers.Listener): Promise<this> {
     // Forward to current provider
     this.currentProvider.on(event, listener);
     return this;
   }
-  
+
   async off(event: ethers.ProviderEvent, listener?: ethers.Listener): Promise<this> {
     // Forward to current provider
     this.currentProvider.off(event, listener);
     return this;
   }
-  
+
   async removeAllListeners(event?: ethers.ProviderEvent): Promise<this> {
     // Forward to current provider
     this.currentProvider.removeAllListeners(event);
     return this;
   }
-  
+
   // Make it compatible with contract creation and wallet connection
   async _detectNetwork(): Promise<ethers.Network> {
     return this.executeWithFailover('_detectNetwork', (provider) => provider._detectNetwork());
   }
-  
+
   async detectNetwork(): Promise<ethers.Network> {
     return this._detectNetwork();
   }
-  
+
   // Method to perform a custom RPC call
   async send(method: string, params: Array<any>): Promise<any> {
     return this.executeWithFailover('send', (provider) => provider.send(method, params));

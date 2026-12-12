@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import { relayerDataSource } from '../src/database/typeorm.config';
-import { VaultControllerTransaction, VaultControllerTransactionStatus } from '../src/entities/vaultControllerTransaction.entity';
+import {
+  VaultControllerTransaction,
+  VaultControllerTransactionStatus,
+} from '../src/entities/vaultControllerTransaction.entity';
 
 const statusNames: Record<VaultControllerTransactionStatus, string> = {
   [VaultControllerTransactionStatus.Pending]: 'Pending',
@@ -37,15 +40,17 @@ async function main() {
 
     // Summary by status
     console.log('\nSummary by Status:');
-    const statusCounts = transactions.reduce((acc, tx) => {
-      acc[tx.status] = (acc[tx.status] || 0) + 1;
-      return acc;
-    }, {} as Record<number, number>);
+    const statusCounts = transactions.reduce(
+      (acc, tx) => {
+        acc[tx.status] = (acc[tx.status] || 0) + 1;
+        return acc;
+      },
+      {} as Record<number, number>
+    );
 
     for (const [status, count] of Object.entries(statusCounts)) {
       console.log(`  ${statusNames[Number(status) as VaultControllerTransactionStatus]}: ${count}`);
     }
-
   } catch (error) {
     console.error('Error:', error);
   } finally {

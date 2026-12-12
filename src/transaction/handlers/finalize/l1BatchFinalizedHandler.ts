@@ -44,7 +44,6 @@ const ZERO_HASH = '0x00000000000000000000000000000000000000000000000000000000000
  * - Any non-null, non-zero hash: Batch IS finalized on L1, mark as ready
  */
 export class L1BatchFinalizedHandler extends GlobalHandler {
-
   async handle(): Promise<boolean> {
     // This handler only applies to Via origin transactions
     if (this.origin !== BridgeOrigin.Via) {
@@ -62,7 +61,7 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
     }
 
     logger.debug('Checking L1 batch finalization status for transactions', {
-      count: transactions.length
+      count: transactions.length,
     });
 
     // Group transactions by l1BatchNumber for efficient RPC calls
@@ -103,7 +102,7 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
       try {
         logger.debug('Checking L1 batch finalization', {
           l1BatchNumber,
-          transactionCount: transactions.length
+          transactionCount: transactions.length,
         });
 
         const isFinalized = await this.checkL1BatchFinalized(l1BatchNumber);
@@ -119,20 +118,19 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
           logger.info('L1 batch finalized - updated transactions', {
             l1BatchNumber,
             transactionCount: transactions.length,
-            transactionIds: transactions.map(tx => tx.id)
+            transactionIds: transactions.map((tx) => tx.id),
           });
 
           hasProcessedItems = true;
         } else {
           logger.debug('L1 batch not yet finalized', {
-            l1BatchNumber
+            l1BatchNumber,
           });
         }
-
       } catch (error) {
         logger.error('Error checking L1 batch finalization', {
           l1BatchNumber,
-          error: error instanceof Error ? error.message : String(error)
+          error: error instanceof Error ? error.message : String(error),
         });
       }
     }
@@ -150,11 +148,13 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
   private async checkL1BatchFinalized(l1BatchNumber: number): Promise<boolean> {
     try {
       // Call zks_getL1BatchDetails via the L2 provider's raw JSON-RPC
-      const batchDetails = await this.l2Provider.send('zks_getL1BatchDetails', [l1BatchNumber]) as L1BatchDetails | null;
+      const batchDetails = (await this.l2Provider.send('zks_getL1BatchDetails', [
+        l1BatchNumber,
+      ])) as L1BatchDetails | null;
 
       if (!batchDetails) {
         logger.warn('No batch details returned for L1 batch', {
-          l1BatchNumber
+          l1BatchNumber,
         });
         return false;
       }
@@ -165,7 +165,7 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
         l1BatchNumber,
         executeTxHash,
         status: batchDetails.status,
-        executedAt: batchDetails.executedAt
+        executedAt: batchDetails.executedAt,
       });
 
       // Check if executeTxHash indicates finalization
@@ -178,11 +178,10 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
 
       // Batch is finalized if executeTxHash is a real transaction hash (not zero hash)
       return true;
-
     } catch (error) {
       logger.error('Error calling zks_getL1BatchDetails', {
         l1BatchNumber,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
       throw error;
     }

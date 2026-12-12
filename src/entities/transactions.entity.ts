@@ -1,11 +1,4 @@
-import {
-  Entity,
-  Column,
-  OneToOne,
-  JoinColumn,
-  Index,
-  ManyToOne,
-} from 'typeorm';
+import { Entity, Column, OneToOne, JoinColumn, Index, ManyToOne } from 'typeorm';
 import { BaseEntity } from './base.entity';
 import { hash64HexTransformer } from '../transformers/hash64Hex.transformer';
 import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transformer';
@@ -25,7 +18,6 @@ export enum TransactionStatus {
 
 @Entity({ name: 'transactions' })
 export class Transaction extends BaseEntity {
-
   @Column({ type: 'int', default: BridgeOrigin.Ethereum }) // Assuming default or nullable, but enforcing here
   public readonly origin!: BridgeOrigin;
 

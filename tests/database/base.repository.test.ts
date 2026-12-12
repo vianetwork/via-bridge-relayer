@@ -6,21 +6,21 @@ import { DataSource, Repository } from 'typeorm';
 jest.mock('typeorm', () => {
   const mockDecorator = () => (target: any, propertyKey?: string) => {};
   const mockClassDecorator = () => (target: any) => target;
-  
+
   return {
     // Entity decorators
     Entity: mockClassDecorator,
-    
+
     // Column decorators
     PrimaryGeneratedColumn: mockDecorator,
     Column: mockDecorator,
     CreateDateColumn: mockDecorator,
     UpdateDateColumn: mockDecorator,
-    
+
     // Index and constraint decorators
     Index: mockDecorator,
     Unique: mockClassDecorator,
-    
+
     // Relationship decorators
     OneToOne: mockDecorator,
     OneToMany: mockDecorator,
@@ -28,7 +28,7 @@ jest.mock('typeorm', () => {
     ManyToMany: mockDecorator,
     JoinColumn: mockDecorator,
     JoinTable: mockDecorator,
-    
+
     // Lifecycle decorators
     BeforeInsert: mockDecorator,
     BeforeUpdate: mockDecorator,
@@ -37,7 +37,7 @@ jest.mock('typeorm', () => {
     AfterUpdate: mockDecorator,
     AfterRemove: mockDecorator,
     AfterLoad: mockDecorator,
-    
+
     // Classes and functions
     DataSource: jest.fn(),
     Repository: jest.fn(),
@@ -46,7 +46,7 @@ jest.mock('typeorm', () => {
     createConnection: jest.fn(),
     getConnection: jest.fn(),
     getManager: jest.fn(),
-    
+
     // Query builder related
     SelectQueryBuilder: jest.fn(),
     UpdateQueryBuilder: jest.fn(),
@@ -105,7 +105,7 @@ describe('BaseRepository', () => {
     Object.assign(typeOrmConfig.default, mockDataSource);
 
     repository = new TestRepository();
-    
+
     // Clear mocks after setup to avoid clearing setup calls
     jest.clearAllMocks();
   });
@@ -135,7 +135,7 @@ describe('BaseRepository', () => {
       Object.defineProperty(repository['dataSource'], 'isInitialized', {
         value: true,
         writable: true,
-        configurable: true
+        configurable: true,
       });
 
       await repository.connect();
@@ -161,7 +161,7 @@ describe('BaseRepository', () => {
       await expect(repository.connect()).rejects.toThrow();
       // In test environment, console.error should NOT be called to keep output clean
       expect(consoleSpy).not.toHaveBeenCalled();
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -176,7 +176,7 @@ describe('BaseRepository', () => {
       Object.defineProperty(repository['dataSource'], 'isInitialized', {
         value: true,
         writable: true,
-        configurable: true
+        configurable: true,
       });
 
       await repository.disconnect();
@@ -190,7 +190,7 @@ describe('BaseRepository', () => {
       Object.defineProperty(repository['dataSource'], 'isInitialized', {
         value: false,
         writable: true,
-        configurable: true
+        configurable: true,
       });
 
       await repository.disconnect();
@@ -202,20 +202,23 @@ describe('BaseRepository', () => {
     it('should handle disconnect errors gracefully', async () => {
       const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
       const disconnectError = new Error('Disconnect failed');
-      
+
       // Override the read-only isInitialized property
       Object.defineProperty(repository['dataSource'], 'isInitialized', {
         value: true,
         writable: true,
-        configurable: true
+        configurable: true,
       });
       mockDataSource.destroy.mockRejectedValue(disconnectError);
 
       await repository.disconnect();
 
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error disconnecting from database:', disconnectError);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '❌ Error disconnecting from database:',
+        disconnectError
+      );
       expect(repository['isConnected']).toBe(false);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -234,9 +237,9 @@ describe('BaseRepository', () => {
   describe('getRepository', () => {
     it('should return repository when connected', async () => {
       await repository.connect();
-      
+
       const result = repository.getRepository();
-      
+
       expect(result).toBe(mockRepository);
     });
 
@@ -279,7 +282,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.create({ name: 'test' })).rejects.toThrow('Save failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error creating entity:', saveError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -320,7 +323,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.findById(1)).rejects.toThrow('Find failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error finding entity by ID:', findError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -331,7 +334,10 @@ describe('BaseRepository', () => {
     });
 
     it('should find entities with default options', async () => {
-      const entities = [{ id: 1, name: 'test1' }, { id: 2, name: 'test2' }];
+      const entities = [
+        { id: 1, name: 'test1' },
+        { id: 2, name: 'test2' },
+      ];
       mockRepository.find.mockResolvedValue(entities);
 
       const result = await repository.findMany();
@@ -350,7 +356,7 @@ describe('BaseRepository', () => {
       const whereOptions = { name: 'test1' };
       const selectOptions = { id: true, name: true };
       const orderOptions = { name: 'ASC' as any };
-      
+
       mockRepository.find.mockResolvedValue(entities);
 
       const result = await repository.findMany(whereOptions, selectOptions, 10, orderOptions);
@@ -377,7 +383,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.findMany()).rejects.toThrow('Find failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error finding entities:', findError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -399,7 +405,9 @@ describe('BaseRepository', () => {
     it('should throw error when not connected', async () => {
       await repository.disconnect();
 
-      await expect(repository.update(1, { name: 'test' })).rejects.toThrow('Database not connected');
+      await expect(repository.update(1, { name: 'test' })).rejects.toThrow(
+        'Database not connected'
+      );
     });
 
     it('should handle update errors', async () => {
@@ -409,7 +417,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.update(1, { name: 'test' })).rejects.toThrow('Update failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error updating entity:', updateError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -440,7 +448,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.delete(1)).rejects.toThrow('Delete failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error deleting entity:', deleteError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -482,7 +490,7 @@ describe('BaseRepository', () => {
 
       await expect(repository.count()).rejects.toThrow('Count failed');
       expect(consoleSpy).toHaveBeenCalledWith('❌ Error counting entities:', countError);
-      
+
       consoleSpy.mockRestore();
     });
   });
@@ -521,7 +529,7 @@ describe('BaseRepository', () => {
 
     it('should handle repository access correctly', async () => {
       expect(() => repository.getRepository()).toThrow('Database not connected');
-      
+
       await repository.connect();
       expect(repository.getRepository()).toBe(mockRepository);
     });

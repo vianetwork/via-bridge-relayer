@@ -2,10 +2,12 @@ import { TransactionRepository } from '../database/transaction.repository';
 import { DepositExecutedRepository } from '../database/depositExecuted.repository';
 import { L2MessageSentRepository } from '../database/l2MessageSent.repository';
 import { VaultControllerTransactionRepository } from '../database/vaultControllerTransaction.repository';
-import { IL1MessageSentRepository, IMessageWithdrawalExecutedRepository, IWithdrawalStateUpdatedRepository } from '../database/interfaces';
 import {
-  ContractAddresses, BridgeOrigin,
-} from '../types/types';
+  IL1MessageSentRepository,
+  IMessageWithdrawalExecutedRepository,
+  IWithdrawalStateUpdatedRepository,
+} from '../database/interfaces';
+import { ContractAddresses, BridgeOrigin } from '../types/types';
 import { ethers } from 'ethers';
 import logger from '../utils/logger';
 import { HandlerFactory } from './handlers/handlerFactory';
@@ -23,19 +25,19 @@ export enum TransactionProcessorStatus {
 }
 
 export type TransactionProcessorArgs = {
-  status: TransactionProcessorStatus,
-  transactionRepository: TransactionRepository,
-  depositExecutedRepository: DepositExecutedRepository,
-  messageWithdrawalExecutedRepository: IMessageWithdrawalExecutedRepository,
-  l1MessageSentRepository: IL1MessageSentRepository,
-  l2MessageSentRepository: L2MessageSentRepository,
-  vaultControllerTransactionRepository: VaultControllerTransactionRepository,
-  withdrawalStateUpdatedRepository: IWithdrawalStateUpdatedRepository,
-  contractAddresses: ContractAddresses,
-  origin: BridgeOrigin,
-  originProvider: ethers.Provider,
-  destinationProvider: ethers.Provider
-}
+  status: TransactionProcessorStatus;
+  transactionRepository: TransactionRepository;
+  depositExecutedRepository: DepositExecutedRepository;
+  messageWithdrawalExecutedRepository: IMessageWithdrawalExecutedRepository;
+  l1MessageSentRepository: IL1MessageSentRepository;
+  l2MessageSentRepository: L2MessageSentRepository;
+  vaultControllerTransactionRepository: VaultControllerTransactionRepository;
+  withdrawalStateUpdatedRepository: IWithdrawalStateUpdatedRepository;
+  contractAddresses: ContractAddresses;
+  origin: BridgeOrigin;
+  originProvider: ethers.Provider;
+  destinationProvider: ethers.Provider;
+};
 
 export class TransactionProcessor {
   protected readonly transactionRepository: TransactionRepository;
@@ -79,7 +81,7 @@ export class TransactionProcessor {
       contractAddresses: this.contractAddresses,
       origin: this.origin,
       originProvider: this.originProvider,
-      destinationProvider: this.destinationProvider
+      destinationProvider: this.destinationProvider,
     });
     try {
       return await handler.handle();

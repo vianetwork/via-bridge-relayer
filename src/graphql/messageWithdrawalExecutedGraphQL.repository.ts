@@ -5,18 +5,13 @@ import {
   MESSAGE_WITHDRAWAL_EXECUTED_QUERY,
   MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY,
 } from './queries';
-import {
-  MessageWithdrawalExecutedQueryResponse,
-  GraphQLMessageWithdrawalExecuted,
-} from './types';
+import { MessageWithdrawalExecutedQueryResponse, GraphQLMessageWithdrawalExecuted } from './types';
 
 /**
  * GraphQL-based repository for MessageWithdrawalExecuted events.
  * Queries The Graph API instead of direct PostgreSQL access.
  */
-export class MessageWithdrawalExecutedGraphQLRepository
-  implements IMessageWithdrawalExecutedRepository
-{
+export class MessageWithdrawalExecutedGraphQLRepository implements IMessageWithdrawalExecutedRepository {
   private client: GraphQLClient;
   private connected: boolean = false;
 
@@ -36,9 +31,7 @@ export class MessageWithdrawalExecutedGraphQLRepository
     return this.connected;
   }
 
-  async findByNonce(
-    vaultNonce: number
-  ): Promise<MessageWithdrawalExecuted | null> {
+  async findByNonce(vaultNonce: number): Promise<MessageWithdrawalExecuted | null> {
     if (!this.connected) {
       throw new Error('GraphQL repository not connected');
     }
@@ -62,10 +55,9 @@ export class MessageWithdrawalExecutedGraphQLRepository
       }
     `;
 
-    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(
-      query,
-      { vaultNonce: vaultNonce.toString() }
-    );
+    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(query, {
+      vaultNonce: vaultNonce.toString(),
+    });
 
     if (response.messageWithdrawalExecuteds.length === 0) {
       return null;
@@ -105,18 +97,13 @@ export class MessageWithdrawalExecutedGraphQLRepository
       }
     `;
 
-    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(
-      query,
-      {
-        lastBlock: lastBlock.toString(),
-        safeBlock: safeBlock.toString(),
-        limit,
-      }
-    );
+    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(query, {
+      lastBlock: lastBlock.toString(),
+      safeBlock: safeBlock.toString(),
+      limit,
+    });
 
-    return response.messageWithdrawalExecuteds.map((event) =>
-      this.transformToEntity(event)
-    );
+    return response.messageWithdrawalExecuteds.map((event) => this.transformToEntity(event));
   }
 
   async getEventsByTransactionHashes(
@@ -141,17 +128,13 @@ export class MessageWithdrawalExecutedGraphQLRepository
       { hashes: formattedHashes }
     );
 
-    return response.messageWithdrawalExecuteds.map((event) =>
-      this.transformToEntity(event)
-    );
+    return response.messageWithdrawalExecuteds.map((event) => this.transformToEntity(event));
   }
 
   /**
    * Transform GraphQL response to MessageWithdrawalExecuted entity format
    */
-  private transformToEntity(
-    event: GraphQLMessageWithdrawalExecuted
-  ): MessageWithdrawalExecuted {
+  private transformToEntity(event: GraphQLMessageWithdrawalExecuted): MessageWithdrawalExecuted {
     const entity = {
       id: event.id,
       vaultNonce: Number(event.vaultNonce),

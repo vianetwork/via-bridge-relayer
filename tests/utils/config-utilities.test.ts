@@ -1,4 +1,3 @@
-
 describe('Config Utilities', () => {
   let getEnvVar: any;
   let getEnvString: any;
@@ -14,7 +13,8 @@ describe('Config Utilities', () => {
     // Set minimal valid env to prevent module-level instantiation crash
     process.env.ETHEREUM_BRIDGE_ADDRESS = '0x1234567890123456789012345678901234567890';
     process.env.VIA_BRIDGE_ADDRESS = '0x1234567890123456789012345678901234567891';
-    process.env.RELAYER_PRIVATE_KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
+    process.env.RELAYER_PRIVATE_KEY =
+      '0x0123456789012345678901234567890123456789012345678901234567890123';
 
     // Require the module
     const configModule = require('../../src/utils/config');
