@@ -18,7 +18,10 @@ const serializeWithBigInt = (obj: unknown): string => {
 
 function scrubUrls(value: unknown, seen = new WeakSet<object>()): unknown {
   if (typeof value === 'string') {
-    return value.replace(/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^\s"<>]+/gi, displayUrl);
+    return value.replace(
+      /(?<![a-z\d+.-])([\d+.-]*)([a-z][a-z\d+.-]*:\/\/[^\s"<>]+)/gi,
+      (_, lead: string, url: string) => lead + displayUrl(url)
+    );
   }
   if (value instanceof URL) return displayUrl(value.href);
   if (!value || typeof value !== 'object' || value instanceof Date) return value;
