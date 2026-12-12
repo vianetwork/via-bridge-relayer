@@ -3,8 +3,6 @@ import { BridgeOrigin } from '../../../types/types';
 import logger from '../../../utils/logger';
 import { GlobalHandler } from '../globalHandler';
 import { TransactionStatus, L1MessageSent, L2MessageSent } from '../../../entities';
-import { appConfig } from '../../../utils/config';
-import * as viaEthers from 'via-ethers';
 
 export class BridgeInitiatedHandler extends GlobalHandler {
 
@@ -12,30 +10,25 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     const lastProcessedBlockFromDb = await this.transactionRepository.getLastProcessedBlock(this.origin);
     const lastProcessedBlock = Math.max(lastProcessedBlockFromDb, this.startingBlock);
 
-    const currentBlock = await this.originProvider.getBlockNumber();
-    const safeBlock = currentBlock - this.originBlockConfirmations;
+    const limit = this.transactionBatchSize;
 
-    logger.debug('Polling new bridge initiated events from DB', {
-      origin: this.origin,
-      lastProcessedBlockFromDb,
-      startingBlock: this.startingBlock,
-      lastProcessedBlock,
-      currentBlock,
-      safeBlock
-    });
+    if (this.origin === BridgeOrigin.Via) {
+      const safeBlock = await this.getLastConfirmedBlockNumber(this.originProvider, this.originBlockConfirmations);
+      const events = await this.l2MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, safeBlock, limit);
+      return this.processNewBridgeInitiatedEvents(events);
+    }
 
-    const initiatedEvents = await this.getNextBridgeInitiatedEvents(lastProcessedBlock, safeBlock);
+    // The inclusive cursor can return known hashes even when the bridge is idle.
+    const probe = await this.l1MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, Number.MAX_SAFE_INTEGER, limit);
+    for (const event of probe) {
+      if (await this.transactionRepository.findByBridgeInitiatedTransactionHash(event.transactionHash)) continue;
 
-    if (initiatedEvents.length > 0) {
-      const processed = await this.processNewBridgeInitiatedEvents(initiatedEvents);
-      if (processed) {
-        return true;
-      }
+      const safeBlock = await this.getLastConfirmedBlockNumber(this.originProvider, this.originBlockConfirmations);
+      const confirmed = await this.l1MessageSentRepository.getEventsSinceBlock(lastProcessedBlock, safeBlock, limit);
+      return this.processNewBridgeInitiatedEvents(confirmed);
     }
     return false;
   }
-
-
 
   private async processNewBridgeInitiatedEvents(events: Array<L1MessageSent | L2MessageSent>): Promise<boolean> {
     let hasProcessed = false;
@@ -95,7 +88,7 @@ export class BridgeInitiatedHandler extends GlobalHandler {
           error: errorMessage,
           stack: errorStack 
         });
-        return true;
+        return false;
       }
     }
     return hasProcessed;
@@ -111,23 +104,9 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     const wallet = this.getDestinationWallet();
     const destinationChain = this.origin === BridgeOrigin.Ethereum ? 'Via' : 'Ethereum';
 
-    // Get provider URL for debugging
-    let providerUrl = 'unknown';
-    try {
-      const provider = wallet.provider as any;
-      if (provider?._getConnection) {
-        providerUrl = (await provider._getConnection())?.url || 'unknown';
-      } else if (provider?.connection?.url) {
-        providerUrl = provider.connection.url;
-      }
-    } catch (e) {
-      // Ignore errors getting provider URL
-    }
-
     logger.info('Attempting to send transaction', {
       destinationChain,
       walletAddress: wallet.address,
-      providerUrl,
       origin: this.origin,
     });
 
@@ -150,16 +129,6 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     }
   }
 
-  private async getNextBridgeInitiatedEvents(lastBlock: number, safeBlock: number): Promise<Array<L1MessageSent | L2MessageSent>> {
-    const limit = this.transactionBatchSize;
-
-    if (this.origin === BridgeOrigin.Ethereum) {
-      return await this.l1MessageSentRepository.getEventsSinceBlock(lastBlock, safeBlock, limit);
-    } else {
-      return await this.l2MessageSentRepository.getEventsSinceBlock(lastBlock, safeBlock, limit);
-    }
-  }
-
   private async isMessageAlreadyRelayed(payload: string): Promise<boolean> {
     const messageManagerContract = this.getDestinationMessageManagerContract();
     const payloadHash = ethers.keccak256(payload);
@@ -175,9 +144,4 @@ export class BridgeInitiatedHandler extends GlobalHandler {
       return false;
     }
   }
-}
-
-
-function configId(event: any): string {
-  return event.id;
 }

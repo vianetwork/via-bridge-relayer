@@ -16,6 +16,31 @@ export interface FailoverProviderConfig {
   name?: string;
 }
 
+const rpcCodes = new Set<ethers.ErrorCode>([
+  'NOT_IMPLEMENTED', 'UNSUPPORTED_OPERATION', 'NETWORK_ERROR', 'SERVER_ERROR', 'TIMEOUT',
+  'BAD_DATA', 'CANCELLED', 'BUFFER_OVERRUN', 'NUMERIC_FAULT', 'INVALID_ARGUMENT',
+  'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'CALL_EXCEPTION',
+  'INSUFFICIENT_FUNDS', 'NONCE_EXPIRED', 'REPLACEMENT_UNDERPRICED', 'TRANSACTION_REPLACED',
+  'UNCONFIGURED_NAME', 'OFFCHAIN_FAULT', 'ACTION_REJECTED',
+]);
+
+export function rpcErrorFields(error: unknown) {
+  const { code, response, statusCode, index, attempt } = (error ?? {}) as {
+    code?: ethers.ErrorCode;
+    response?: ethers.FetchResponse;
+    statusCode?: number;
+    index?: number;
+    attempt?: number;
+  };
+  const status = response?.statusCode ?? statusCode;
+  return {
+    code: code && rpcCodes.has(code) ? code : 'UNKNOWN_ERROR',
+    ...(typeof status === 'number' && { statusCode: status }),
+    ...(typeof index === 'number' && { index }),
+    ...(typeof attempt === 'number' && { attempt }),
+  };
+}
+
 /**
  * A robust ethers provider that automatically fails over to different RPC URLs
  * when the current provider encounters connection issues or errors.
@@ -24,16 +49,15 @@ export interface FailoverProviderConfig {
  * as a drop-in replacement for JsonRpcProvider while providing enhanced reliability.
  */
 export class FailoverProvider extends ethers.AbstractProvider {
-  private providers: ethers.JsonRpcProvider[] = [];
-  private rpcUrls: string[] = [];
+  private readonly providers: ethers.JsonRpcProvider[];
+  readonly #rpcUrls: string[];
   private currentProviderIndex: number = 0;
   private maxRetries: number;
   private retryDelay: number;
   private requestTimeout: number;
   private autoFailover: boolean;
   private name: string;
-  private healthStatus: boolean[] = [];
-  private lastFailoverTime: number = 0;
+  private readonly healthStatus: boolean[];
   
   constructor(config: FailoverProviderConfig) {
     super();
@@ -48,94 +72,64 @@ export class FailoverProvider extends ethers.AbstractProvider {
     this.autoFailover = config.autoFailover ?? true;
     this.name = config.name ?? 'FailoverProvider';
     
-    // Store URLs for reference
-    this.rpcUrls = [...config.rpcUrls];
-    
-    this.providers = config.rpcUrls.map((url, index) => {
-      const provider = new ethers.JsonRpcProvider(url, undefined, {
-        staticNetwork: true,
-      });
-      
-      provider.pollingInterval = 4000;
-      
-      return provider;
-    });
-    
-    this.healthStatus = new Array(this.providers.length).fill(true);
-    
-    log.info(`${this.name}: Initialized with ${this.providers.length} RPC endpoints`);
+    this.#rpcUrls = [...config.rpcUrls];
+    this.providers = [this.createProvider(this.#rpcUrls[0])];
+    this.healthStatus = new Array(this.#rpcUrls.length).fill(true);
+
+    log.info(`${this.name}: Initialized with ${this.#rpcUrls.length} RPC endpoints`);
   }
-  
-  /**
-   * Get the currently active provider
-   */
+
+  private createProvider(url: string, network?: ethers.Network) {
+    const provider = new ethers.JsonRpcProvider(url, network, { staticNetwork: network ?? true });
+    provider.pollingInterval = 12000;
+    return provider;
+  }
+
   get currentProvider(): ethers.JsonRpcProvider {
     return this.providers[this.currentProviderIndex];
   }
-  
-  /**
-   * Get information about current provider status
-   */
-  getProviderStatus() {
-    return {
-      currentIndex: this.currentProviderIndex,
-      currentUrl: this.rpcUrls[this.currentProviderIndex] || 'unknown',
-      totalProviders: this.providers.length,
-      healthStatus: this.healthStatus,
-      name: this.name
-    };
-  }
-  
-  /**
-   * Manually switch to the next provider
-   */
+
   switchToNextProvider(): boolean {
     const previousIndex = this.currentProviderIndex;
-    
-    // Find next healthy provider
-    for (let i = 1; i <= this.providers.length; i++) {
-      const nextIndex = (this.currentProviderIndex + i) % this.providers.length;
-      if (this.healthStatus[nextIndex]) {
-        this.currentProviderIndex = nextIndex;
-        this.lastFailoverTime = Date.now();
-        log.warn(`${this.name}: Switched from provider ${previousIndex} to ${nextIndex}`);
-        return true;
+    this.healthStatus[previousIndex] = false;
+    if (!this.healthStatus.some(Boolean)) this.healthStatus.fill(true);
+
+    for (let i = 1; i < this.#rpcUrls.length; i++) {
+      const nextIndex = (previousIndex + i) % this.#rpcUrls.length;
+      if (!this.healthStatus[nextIndex]) continue;
+      if (!this.providers[nextIndex]) {
+        // A standby without a known network retries chain detection indefinitely on HTTP 401.
+        let network: ethers.Network;
+        try {
+          network = this.providers[0]._network;
+        } catch {
+          return false;
+        }
+        this.providers[nextIndex] = this.createProvider(this.#rpcUrls[nextIndex], network);
       }
+      this.currentProviderIndex = nextIndex;
+      log.warn(`${this.name}: Switched from provider ${previousIndex} to ${nextIndex}`);
+      return true;
     }
-    
-    // If no healthy providers, reset all to healthy and use next
-    log.error(`${this.name}: All providers marked unhealthy, resetting status`);
-    this.healthStatus.fill(true);
-    this.currentProviderIndex = (previousIndex + 1) % this.providers.length;
-    this.lastFailoverTime = Date.now();
-    
     return false;
   }
-  
-  /**
-   * Mark current provider as unhealthy
-   */
-  private markCurrentProviderUnhealthy() {
-    this.healthStatus[this.currentProviderIndex] = false;
-    log.warn(`${this.name}: Marked provider ${this.currentProviderIndex} as unhealthy`);
-  }
-  
+
   /**
    * Execute a provider method with automatic failover
    */
   private async executeWithFailover<T>(
     methodName: string,
-    method: (provider: ethers.JsonRpcProvider) => Promise<T>,
-    ...args: any[]
+    method: (provider: ethers.JsonRpcProvider) => Promise<T>
   ): Promise<T> {
-    let lastError: Error | undefined;
+    let failure;
     
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
+      const index = this.currentProviderIndex;
       try {
         // Create a timeout promise
         const timeoutPromise = new Promise<never>((_, reject) => {
           setTimeout(() => {
-            reject(new Error(`Request timeout after ${this.requestTimeout}ms`));
+            reject(Object.assign(new Error('RPC request timed out'), { code: 'TIMEOUT' }));
           }, this.requestTimeout);
         });
         
@@ -146,38 +140,25 @@ export class FailoverProvider extends ethers.AbstractProvider {
         ]);
         
         // Mark provider as healthy on success
-        this.healthStatus[this.currentProviderIndex] = true;
+        this.healthStatus[index] = true;
         
         return result;
         
       } catch (error) {
-        lastError = error as Error;
-        
-        const isNetworkError = this.isNetworkError(error);
-        const shouldFailover = this.autoFailover && isNetworkError;
-        
-        log.warn(
-          `${this.name}: ${methodName} failed on provider ${this.currentProviderIndex} ` +
-          `(attempt ${attempt + 1}/${this.maxRetries}): ${lastError.message}`
-        );
-        
-        if (shouldFailover) {
-          this.markCurrentProviderUnhealthy();
-          
-          // Try to switch to next provider
-          const switched = this.switchToNextProvider();
-          if (!switched && attempt === this.maxRetries - 1) {
-            break; // No more healthy providers and max retries reached
-          }
-        } else if (attempt < this.maxRetries - 1) {
-          // Wait before retrying with same provider
+        failure = { ...rpcErrorFields(error), method: methodName, index, attempt: attempt + 1 };
+        log.warn(`${this.name}: RPC request failed`, failure);
+
+        const switched = this.autoFailover && this.isNetworkError(error) &&
+          index === this.currentProviderIndex && this.switchToNextProvider();
+        if (!switched && attempt < this.maxRetries - 1) {
           await this.sleep(this.retryDelay);
         }
       }
     }
     
-    throw new Error(
-      `${this.name}: ${methodName} failed after ${this.maxRetries} attempts. Last error: ${lastError?.message}`
+    throw Object.assign(
+      new Error(`${this.name}: ${methodName} failed after ${this.maxRetries} attempts`),
+      failure
     );
   }
   
@@ -318,78 +299,5 @@ export class FailoverProvider extends ethers.AbstractProvider {
   // Method to perform a custom RPC call
   async send(method: string, params: Array<any>): Promise<any> {
     return this.executeWithFailover('send', (provider) => provider.send(method, params));
-  }
-  
-  // Additional utility methods
-  
-  /**
-   * Test connectivity to all providers and return their status
-   */
-  async testAllProviders(): Promise<{url: string, healthy: boolean, latency?: number, error?: string}[]> {
-    const results = await Promise.allSettled(
-      this.providers.map(async (provider, index) => {
-        const startTime = Date.now();
-        try {
-          await provider.getBlockNumber();
-          const latency = Date.now() - startTime;
-          return {
-            url: this.rpcUrls[index] || `Provider ${index}`,
-            healthy: true,
-            latency
-          };
-        } catch (error) {
-          return {
-            url: this.rpcUrls[index] || `Provider ${index}`,
-            healthy: false,
-            error: (error as Error).message
-          };
-        }
-      })
-    );
-    
-    return results.map((result, index) => {
-      if (result.status === 'fulfilled') {
-        return result.value;
-      } else {
-        return {
-          url: this.rpcUrls[index] || `Provider ${index}`,
-          healthy: false,
-          error: result.reason.message
-        };
-      }
-    });
-  }
-  
-  /**
-   * Get the fastest responding provider
-   */
-  async getFastestProvider(): Promise<number> {
-    const testPromises = this.providers.map(async (provider, index) => {
-      const startTime = Date.now();
-      try {
-        await provider.getBlockNumber();
-        return { index, latency: Date.now() - startTime };
-      } catch {
-        return { index, latency: Infinity };
-      }
-    });
-    
-    const results = await Promise.all(testPromises);
-    const fastest = results.reduce((prev, curr) => 
-      curr.latency < prev.latency ? curr : prev
-    );
-    
-    return fastest.index;
-  }
-  
-  /**
-   * Switch to the fastest provider
-   */
-  async optimizeProvider(): Promise<void> {
-    const fastestIndex = await this.getFastestProvider();
-    if (fastestIndex !== this.currentProviderIndex && this.healthStatus[fastestIndex]) {
-      this.currentProviderIndex = fastestIndex;
-      log.info(`${this.name}: Optimized to fastest provider ${fastestIndex}`);
-    }
   }
 }

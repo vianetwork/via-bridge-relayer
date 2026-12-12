@@ -92,6 +92,22 @@ describe('AppConfig', () => {
     expect(() => new AppConfig()).toThrow(/RELAYER_PRIVATE_KEY/);
   });
 
+  test('keeps endpoint credentials out of configuration errors and diagnostics', () => {
+    process.env.ETH_URL = 'invalid/marker';
+    expect(() => new AppConfig()).toThrow(/^Configuration Error: ETH_URL must be a valid URL$/);
+
+    process.env.ETH_URL = 'https://marker@rpc.example/marker';
+    process.env.VIA_URL = 'https://via.example?marker';
+    process.env.THEGRAPH_L1_ENDPOINT = 'https://graph.example/marker';
+    const config = new AppConfig();
+    expect(config.ethUrl).toBe(process.env.ETH_URL);
+    expect(config.getSanitizedConfig()).toMatchObject({
+      ethUrl: 'https://rpc.example',
+      viaUrl: 'https://via.example',
+      theGraphL1Endpoint: 'https://graph.example',
+    });
+  });
+
   test('should parse fallback URLs correctly', () => {
     process.env.RELAYER_PRIVATE_KEY = '0x' + '1'.repeat(64);
     process.env.ETHEREUM_BRIDGE_ADDRESS = '0x' + '2'.repeat(40);

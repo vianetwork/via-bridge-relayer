@@ -216,7 +216,9 @@ describe('TransactionRepository', () => {
       expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
       expect(mockQueryBuilder.select).toHaveBeenCalledWith('MAX(transaction.blockNumber)', 'maxBlock');
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', { origin: BridgeOrigin.Ethereum });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.status = :status', { status: TransactionStatus.Finalized });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.status IN (:...statuses)', {
+        statuses: [TransactionStatus.Finalized, TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated],
+      });
       expect(result).toBe(100);
     });
 

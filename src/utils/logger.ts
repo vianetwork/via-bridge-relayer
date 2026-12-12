@@ -1,12 +1,13 @@
 import winston, { format, transports, Logform } from 'winston';
+import { displayUrl } from './displayUrl';
 import { existsSync, mkdirSync } from 'fs';
 
 const { NODE_ENV, LOG_LEVEL } = process.env;
 
-let defaultLogLevel = 'debug';
+const defaultLogLevel = NODE_ENV === 'production' ? 'info' : 'debug';
 
 // Custom JSON serializer that handles BigInt values
-const serializeWithBigInt = (obj: any): string => {
+const serializeWithBigInt = (obj: unknown): string => {
   return JSON.stringify(obj, (key, value) => {
     if (typeof value === 'bigint') {
       return value.toString() + 'n';
@@ -15,14 +16,38 @@ const serializeWithBigInt = (obj: any): string => {
   });
 };
 
+function scrubUrls(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (typeof value === 'string') {
+    return value.replace(/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^\s"<>]+/gi, displayUrl);
+  }
+  if (value instanceof URL) return displayUrl(value.href);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  if (seen.has(value)) return '[Circular]';
+  seen.add(value);
+
+  const fields = value instanceof Error
+    ? { ...value, message: value.message, stack: value.stack, cause: 'cause' in value ? value.cause : undefined }
+    : value;
+  const clean = Array.isArray(fields)
+    ? fields.map(item => scrubUrls(item, seen))
+    : Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, scrubUrls(item, seen)]));
+  seen.delete(value);
+  return clean;
+}
+
+const redactUrls = format(info => {
+  const clean: Logform.TransformableInfo = { ...info, message: info.message, stack: info.stack };
+  for (const key of Reflect.ownKeys(clean)) clean[key] = scrubUrls(clean[key]);
+  return clean;
+});
+
 const loggerFormatters: Logform.Format[] = [
   NODE_ENV === 'production'
     ? format.timestamp()
     : format.timestamp({
         format: 'DD/MM/YYYY HH:mm:ss.SSS',
       }),
-  format.ms(),
-  format.printf(({ timestamp, level, message, ms, stack, ...meta }) => {
+  NODE_ENV === 'production' ? format.json() : format.printf(({ timestamp, level, message, ms, stack, ...meta }) => {
     const appName = 'Via-Relayer';
     let log = `${timestamp} [${appName}] ${level.toUpperCase()}${ms ? ` ${ms}` : ''}: ${message}`;
 
@@ -40,11 +65,6 @@ const loggerFormatters: Logform.Format[] = [
   }),
 ];
 
-if (NODE_ENV === 'production') {
-  defaultLogLevel = 'info';
-  loggerFormatters.push(format.json());
-}
-
 // Create logs directory if it doesn't exist
 if (!existsSync('logs')) {
   mkdirSync('logs');
@@ -52,7 +72,7 @@ if (!existsSync('logs')) {
 
 const logger = winston.createLogger({
   level: LOG_LEVEL || defaultLogLevel,
-  format: format.combine(...loggerFormatters),
+  format: format.combine(redactUrls(), format.ms()),
   transports: [
     new transports.Console({
       format:
@@ -67,20 +87,12 @@ const logger = winston.createLogger({
           new transports.File({
             filename: 'logs/error.log',
             level: 'error',
-            format: format.combine(
-              format.timestamp(),
-              format.errors({ stack: true }),
-              format.json()
-            ),
+            format: format.combine(format.timestamp(), format.json()),
           }),
 
           new transports.File({
             filename: 'logs/combined.log',
-            format: format.combine(
-              format.timestamp(),
-              format.errors({ stack: true }),
-              format.json()
-            ),
+            format: format.combine(format.timestamp(), format.json()),
           }),
         ]
       : []),
@@ -92,10 +104,10 @@ export default logger;
 
 // Export convenience methods
 export const log = {
-  error: (message: string, meta?: any) => logger.error(message, meta),
-  warn: (message: string, meta?: any) => logger.warn(message, meta),
-  info: (message: string, meta?: any) => logger.info(message, meta),
-  verbose: (message: string, meta?: any) => logger.verbose(message, meta),
-  debug: (message: string, meta?: any) => logger.debug(message, meta),
-  silly: (message: string, meta?: any) => logger.silly(message, meta),
+  error: (message: string, meta?: unknown) => logger.error(message, meta),
+  warn: (message: string, meta?: unknown) => logger.warn(message, meta),
+  info: (message: string, meta?: unknown) => logger.info(message, meta),
+  verbose: (message: string, meta?: unknown) => logger.verbose(message, meta),
+  debug: (message: string, meta?: unknown) => logger.debug(message, meta),
+  silly: (message: string, meta?: unknown) => logger.silly(message, meta),
 };

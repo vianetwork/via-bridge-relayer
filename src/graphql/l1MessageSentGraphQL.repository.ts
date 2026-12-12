@@ -3,7 +3,6 @@ import { IL1MessageSentRepository } from '../database/interfaces';
 import { GraphQLClient } from './graphqlClient';
 import { MESSAGE_SENT_QUERY } from './queries';
 import { MessageSentQueryResponse, GraphQLMessageSent } from './types';
-import logger from '../utils/logger';
 
 /**
  * GraphQL-based repository for L1 MessageSent events.
@@ -21,9 +20,6 @@ export class L1MessageSentGraphQLRepository implements IL1MessageSentRepository 
     // GraphQL client is ready to use immediately
     // We could add a health check query here if needed
     this.connected = true;
-    logger.info(
-      `L1MessageSentGraphQLRepository connected to: ${this.client.getEndpoint()}`
-    );
   }
 
   async disconnect(): Promise<void> {
