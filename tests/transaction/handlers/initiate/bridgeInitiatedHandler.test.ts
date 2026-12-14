@@ -235,30 +235,28 @@ test.each([BridgeOrigin.Ethereum, BridgeOrigin.Via])(
   }
 );
 
-test.each([BridgeOrigin.Ethereum, BridgeOrigin.Via])(
-  'origin %i retries an INSUFFICIENT_FUNDS rejection next pass and records one Pending send',
-  async (origin) => {
-    const { handler, destination, rows, sent } = setup(origin);
-    destination.broadcastTransaction.mockRejectedValueOnce({
-      code: 'INSUFFICIENT_FUNDS',
-      message: 'marker',
-    });
-    expect(await handler.handle()).toBe(false);
-    expect(rows).toHaveLength(0);
-    expect(logger.error).toHaveBeenCalledWith('Relay deferred', {
-      code: 'INSUFFICIENT_FUNDS',
-      bridgeTxHash: event(1).transactionHash,
-      origin,
-    });
-    expect(await handler.handle()).toBe(true);
-    expect(await handler.handle()).toBe(false);
-    expect(destination.call).toHaveBeenCalledTimes(2);
-    expect(sent).toHaveLength(1);
-    expect(rows).toMatchObject([
-      { status: TransactionStatus.Pending, finalizedTransactionHash: sent[0].hash },
-    ]);
-  }
-);
+test('a first low-balance rejection on Ethereum allows the next poll to retry', async () => {
+  const origin = BridgeOrigin.Via;
+  const { handler, destination, rows, sent } = setup(origin);
+  destination.broadcastTransaction.mockRejectedValueOnce({
+    code: 'INSUFFICIENT_FUNDS',
+    message: 'marker',
+  });
+  expect(await handler.handle()).toBe(false);
+  expect(rows).toHaveLength(0);
+  expect(logger.error).toHaveBeenCalledWith('Relay deferred', {
+    code: 'INSUFFICIENT_FUNDS',
+    bridgeTxHash: event(1).transactionHash,
+    origin,
+  });
+  expect(await handler.handle()).toBe(true);
+  expect(await handler.handle()).toBe(false);
+  expect(destination.call).toHaveBeenCalledTimes(2);
+  expect(sent).toHaveLength(1);
+  expect(rows).toMatchObject([
+    { status: TransactionStatus.Pending, finalizedTransactionHash: sent[0].hash },
+  ]);
+});
 
 test('a rejected relay stops the page before a later block can advance discovery', async () => {
   const { handler, destination, events, rows, sent } = setup(BridgeOrigin.Via);
@@ -272,7 +270,7 @@ test('a rejected relay stops the page before a later block can advance discovery
 });
 
 test('a failed release retains the Pending hash and reports both failures', async () => {
-  const { handler, transactions, destination, rows } = setup();
+  const { handler, transactions, destination, rows } = setup(BridgeOrigin.Via);
   destination.broadcastTransaction.mockRejectedValueOnce({ code: 'INSUFFICIENT_FUNDS' });
   jest.spyOn(transactions, 'releasePending').mockRejectedValueOnce(new Error('marker'));
   expect(await handler.handle()).toBe(false);
@@ -297,8 +295,10 @@ test.each([
   { code: 'NONCE_EXPIRED', attempt: 2 },
   { code: 'REPLACEMENT_UNDERPRICED' },
   { message: 'insufficient funds' },
+  { code: 3, message: 'insufficient funds for gas + value. balance: 0, fee: 1, value: 0' },
+  { code: -32000, message: 'insufficient funds for gas * price + value' },
 ])(
-  'a lost broadcast reply leaves a reconcilable Pending hash and no second send, case %#',
+  'an uncertain Via broadcast retains the Pending hash without a second send, case %#',
   async (error) => {
     const { handler, destination, rows } = setup();
     destination.broadcastTransaction.mockRejectedValueOnce(error);

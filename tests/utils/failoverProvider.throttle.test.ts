@@ -42,7 +42,7 @@ test('a throttled broadcast stays uncertain when the resend reports low balance'
     await provider.getBlockNumber();
     const error = await provider.broadcastTransaction('0x02').catch((e) => e);
     expect(broadcasts).toBeGreaterThan(1);
-    expect(error.code).not.toBe('INSUFFICIENT_FUNDS');
+    expect(error).toMatchObject({ code: 'SERVER_ERROR', statusCode: 429, attempt: 1 });
   } finally {
     for (const rpc of (provider as unknown as { providers: ethers.JsonRpcProvider[] }).providers) {
       rpc?.destroy();
