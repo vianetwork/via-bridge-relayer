@@ -1,5 +1,5 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { BridgeOrigin } from '../../../types/types';
-import { rpcErrorFields } from '../../../utils/failoverProvider';
 import logger from '../../../utils/logger';
 import { GlobalHandler } from '../globalHandler';
 
@@ -26,7 +26,7 @@ export class BridgeFinalizeHandler extends GlobalHandler {
           origin: this.origin,
           finalizedTxHash: transactionHash,
           blockNumber,
-          ...rpcErrorFields(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
         if (this.origin === BridgeOrigin.Via) return false;
       }

@@ -1,6 +1,5 @@
 import winston, { format, transports, Logform } from 'winston';
 import { displayUrl } from './displayUrl';
-import { mkdirSync } from 'fs';
 
 const { NODE_ENV, LOG_LEVEL } = process.env;
 
@@ -75,8 +74,6 @@ const loggerFormatters: Logform.Format[] = [
         return log;
       }),
 ];
-
-mkdirSync('logs', { recursive: true });
 
 const logger = winston.createLogger({
   // Config accepts trace, which Winston calls silly.

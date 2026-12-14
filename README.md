@@ -165,7 +165,7 @@ Discovery skips recorded source hashes, including Failed rows. After the timeout
 
 Run one relayer process per signing key and per relayer database. The relayer serializes nonce selection and submission within a process, including Ethereum vault updates. Independent processes coordinate neither nonces nor discovery: a released claim can be skipped when another process has already claimed a later block.
 
-On shutdown, the relayer gives workers up to `SHUTDOWN_TIMEOUT` milliseconds to finish, 30000 by default. If the deadline expires, it logs a warning and proceeds to close both database connections. It exits nonzero when a worker failed or the shutdown followed an uncaught error.
+On shutdown, the relayer stops accepting new submissions. Workers have up to `SHUTDOWN_TIMEOUT` milliseconds to drain (default 30000). Both database connections then close concurrently with a shared five-second deadline. A timeout, worker failure, cleanup failure or fatal signal produces a nonzero exit. Compose allows ten seconds beyond the drain timeout for cleanup and exit.
 
 ### Detailed Flow Diagram
 
@@ -367,10 +367,10 @@ The relayer provides comprehensive logging for monitoring:
 
 ## Docker
 
-Run with Docker Compose:
+Set both bridge and message manager addresses, the signer and RPC endpoints in `.env`. Point `GRAPH_DATABASE_URL` at a populated Graph database or set the individual Graph connection fields. The bundled PostgreSQL instance starts empty. It does not index events. Set `L1_GRAPH_SCHEMA` and `L2_GRAPH_SCHEMA` to match the indexed tables.
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 This starts:

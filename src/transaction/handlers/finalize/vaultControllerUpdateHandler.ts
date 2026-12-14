@@ -1,3 +1,4 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { ethers } from 'ethers';
 import { GlobalHandler } from '../globalHandler';
 import { TransactionStatus, Transaction } from '../../../entities/transactions.entity';
@@ -128,6 +129,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
     let hasProcessedItems = false;
 
     for (const [groupKey, group] of batchGroups) {
+      if (this.shutdown?.aborted) break;
       const { l1BatchNumber, l1VaultAddress, transactions, withdrawalEvents } = group;
 
       try {
@@ -154,6 +156,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         // Filter out withdrawals that have already been processed on L1
         const { pendingEvents, alreadyProcessedEvents, messageHashes, totalShares } =
           await this.filterAlreadyProcessedWithdrawals(withdrawalEvents, l1VaultAddress);
+        if (this.shutdown?.aborted) break;
 
         // Update status for transactions whose withdrawals are already processed
         if (alreadyProcessedEvents.length > 0) {
@@ -199,6 +202,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
           totalShares: totalShares.toString(),
         });
 
+        this.shutdown?.throwIfAborted();
         const txHash = await this.callUpdateWithdrawalState(
           l1VaultAddress,
           messageHashes,
@@ -243,10 +247,11 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
 
         hasProcessedItems = true;
       } catch (error) {
+        if (this.shutdown?.aborted && error === this.shutdown.reason) break;
         logger.error('Error processing batch for VaultController update', {
           groupKey,
           l1BatchNumber,
-          error: error instanceof Error ? error.message : String(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
       }
     }
@@ -275,6 +280,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
     const alreadyProcessedEvents: MessageWithdrawalExecuted[] = [];
 
     for (const event of events) {
+      this.shutdown?.throwIfAborted();
       const payload = ethers.AbiCoder.defaultAbiCoder().encode(
         ['uint256', 'uint8', 'address', 'address', 'uint256'],
         [event.vaultNonce, 2, event.l1Vault, event.receiver, event.shares]

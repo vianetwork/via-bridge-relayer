@@ -1,3 +1,4 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { GlobalHandler } from '../globalHandler';
 import { TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
@@ -70,7 +71,7 @@ export class L1BatchNumberHandler extends GlobalHandler {
         logger.error('Error fetching l1BatchNumber for transaction', {
           id: transaction.id,
           bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
-          error: error instanceof Error ? error.message : String(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
       }
     }

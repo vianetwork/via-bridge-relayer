@@ -21,11 +21,16 @@ export class L1NonceWallet extends ethers.Wallet {
     return { signed, hash: ethers.Transaction.from(signed).hash };
   }
 
+  shutdown?: AbortSignal;
+
   // Vault updates share the Ethereum account with withdrawal relays.
   override sendTransaction(tx: ethers.TransactionRequest) {
-    return this.submissions.runExclusive(async () =>
-      super.sendTransaction({ ...tx, nonce: tx.nonce ?? (await pendingNonce(this)) })
-    );
+    return this.submissions.runExclusive(async () => {
+      this.shutdown?.throwIfAborted();
+      const nonce = tx.nonce ?? (await pendingNonce(this));
+      this.shutdown?.throwIfAborted();
+      return super.sendTransaction({ ...tx, nonce });
+    });
   }
 }
 
@@ -49,10 +54,11 @@ export class NonceWalletManager {
     return NonceWalletManager.instance;
   }
 
-  getL1Wallet(provider: ethers.Provider): L1NonceWallet {
+  getL1Wallet(provider: ethers.Provider, shutdown?: AbortSignal): L1NonceWallet {
     if (this.l1Wallet?.provider !== provider) {
       this.l1Wallet = new L1NonceWallet(appConfig.relayerPrivateKey, provider);
     }
+    if (shutdown) this.l1Wallet.shutdown = shutdown;
     return this.l1Wallet;
   }
 

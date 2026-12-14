@@ -1,3 +1,5 @@
+import { VaultControllerUpdateHandler } from '../../src/transaction/handlers/finalize/vaultControllerUpdateHandler';
+import { GlobalHandler } from '../../src/transaction/handlers/globalHandler';
 import { TransactionService } from '../../src/transaction/transaction.service';
 import { TransactionWorker } from '../../src/transaction/transaction.worker';
 import { BridgeOrigin } from '../../src/types/types';
@@ -11,6 +13,7 @@ jest.mock('../../src/utils/logger', () => ({
 }));
 jest.mock('../../src/utils/config', () => ({
   appConfig: {
+    relayerPrivateKey: process.env.RELAYER_PRIVATE_KEY,
     ethStartingBlock: 90,
     viaStartingBlock: 80,
     transactionBatchSize: 10,
@@ -27,6 +30,7 @@ function setup() {
   const via = { getBlockNumber: jest.fn().mockResolvedValue(120) };
   const relays = {
     getLastProcessedBlock: jest.fn().mockResolvedValue(0),
+    knownHashes: jest.fn().mockResolvedValue(new Set()),
     pendingRelays: empty(),
     getStalePendingTransactions: empty(),
     getFinalizedTransactionsWithoutL1BatchNumber: empty(),
@@ -182,7 +186,7 @@ test('shutdown honours a configured deadline', async () => {
     await jest.advanceTimersByTimeAsync(9_999);
     expect(settled).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledWith(true);
+    expect(settled).toHaveBeenCalledWith(false);
   } finally {
     config.shutdownTimeout = 30_000;
     jest.useRealTimers();
@@ -203,4 +207,60 @@ test('a worker failure is reported even when a peer outlasts the deadline', asyn
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('stopping the service blocks a relay queued behind another submission', async () => {
+  const { service, workers, eth, l1 } = setup();
+  eth.getBlockNumber.mockResolvedValue(120);
+  l1.getEventsSinceBlock.mockResolvedValue([
+    { id: 'one', transactionHash: '0x' + 'ab'.repeat(32), blockNumber: 100, payload: '0x01' },
+  ]);
+  const handlers = GlobalHandler.prototype as any;
+  jest.spyOn(handlers, 'getDestinationMessageManagerContract').mockReturnValue({
+    getMessageInfo: async () => [false],
+  });
+  jest.spyOn(handlers, 'getDestinationBridgeContract').mockReturnValue({
+    receiveMessage: { populateTransaction: async () => ({}) },
+  });
+  const signRelay = jest.fn();
+  const runExclusive = jest.fn(async (submit: () => Promise<boolean>) => {
+    const draining = service.stopWorkers();
+    const result = submit();
+    await draining;
+    return result;
+  });
+  jest.spyOn(handlers, 'getDestinationWallet').mockReturnValue({
+    submissions: { runExclusive },
+    signRelay,
+  });
+  service.startWorkers();
+  expect(await workers.calls[0][0].processNextBatch()).toBe(false);
+  expect(runExclusive).toHaveBeenCalledTimes(1);
+  expect(signRelay).not.toHaveBeenCalled();
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+test('the service drain reaches vault sends queued on the Ethereum wallet', async () => {
+  const { service, workers } = setup();
+  const handle = jest
+    .spyOn(VaultControllerUpdateHandler.prototype, 'handle')
+    .mockImplementation(async function (this: VaultControllerUpdateHandler) {
+      const wallet = this['getL1Wallet']();
+      const release = await wallet.submissions.acquire();
+      const pending = wallet.sendTransaction({});
+      const draining = service.stopWorkers();
+      release();
+      await expect(pending).rejects.toBe(this['shutdown']?.reason);
+      return draining;
+    });
+  service.startWorkers();
+  for (const [processor] of workers.calls) {
+    const progressed = await processor.processNextBatch();
+    if (handle.mock.calls.length) {
+      expect(progressed).toBe(true);
+      break;
+    }
+  }
+  expect(handle).toHaveBeenCalledTimes(1);
+  expect(logger.error).not.toHaveBeenCalled();
 });

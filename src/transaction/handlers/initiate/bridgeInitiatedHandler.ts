@@ -1,8 +1,8 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { ethers } from 'ethers';
 import type { L1MessageSent, L2MessageSent } from '../../../entities';
 import { TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
-import { rpcErrorFields } from '../../../utils/failoverProvider';
 import logger from '../../../utils/logger';
 import { GlobalHandler } from '../globalHandler';
 
@@ -24,6 +24,7 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     );
     let submitted = 0;
     for await (const event of this.unseenEvents(start, safeBlock)) {
+      if (this.shutdown?.aborted) break;
       try {
         const [delivered] = await this.getDestinationMessageManagerContract().getMessageInfo(
           ethers.keccak256(event.payload)
@@ -34,10 +35,11 @@ export class BridgeInitiatedHandler extends GlobalHandler {
         if (await this.submit(event)) submitted++;
         if (submitted === this.transactionBatchSize) break;
       } catch (error) {
+        if (this.shutdown?.aborted && error === this.shutdown.reason) return submitted > 0;
         logger.error('Relay deferred', {
           origin: this.origin,
           bridgeTxHash: event.transactionHash,
-          ...rpcErrorFields(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
         return false;
       }
@@ -89,9 +91,11 @@ export class BridgeInitiatedHandler extends GlobalHandler {
       await this.getDestinationBridgeContract().receiveMessage.populateTransaction(event.payload);
     const wallet = this.getDestinationWallet();
     return wallet.submissions.runExclusive(async () => {
+      this.shutdown?.throwIfAborted();
       const { signed, hash } = await wallet.signRelay({ to, data });
       if (!hash) throw new Error('Missing signed transaction hash');
       // A lost broadcast response must leave a real hash for receipt reconciliation.
+      this.shutdown?.throwIfAborted();
       const claimed = await this.transactionRepository.claim({
         bridgeInitiatedTransactionHash: event.transactionHash,
         finalizedTransactionHash: hash,
@@ -113,7 +117,7 @@ export class BridgeInitiatedHandler extends GlobalHandler {
           } catch (releaseError) {
             logger.error('Could not release rejected relay', {
               finalizedTxHash: hash,
-              ...rpcErrorFields(releaseError),
+              ...workerErrorFields(releaseError, this.constructor.name, this.origin),
             });
           }
         }

@@ -40,3 +40,15 @@ test('overlapping vault submissions use fresh pending nonces and respect an expl
     'pending',
   ]);
 });
+
+test('a queued vault update cannot enter submission after shutdown', async () => {
+  const controller = new AbortController();
+  const provider = { send: jest.fn() };
+  const wallet = NonceWalletManager.getInstance().getL1Wallet(provider as any, controller.signal);
+  const release = await wallet.submissions.acquire();
+  const pending = wallet.sendTransaction({});
+  controller.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.send).not.toHaveBeenCalled();
+});

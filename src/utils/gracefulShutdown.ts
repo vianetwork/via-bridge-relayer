@@ -19,19 +19,22 @@ export function gracefulShutdown(
       log.info(`📴 Received ${signal}. Starting graceful shutdown...`);
       try {
         if (!(await stopWorkers())) failed = true;
-        for (const step of close) {
-          try {
-            await step();
-          } catch (error) {
-            log.error('❌ Could not close a resource during shutdown:', error);
-            failed = true;
-          }
-        }
-        log.info('✅ Graceful shutdown completed');
-      } catch (error) {
-        log.error('❌ Error during graceful shutdown:', error);
+      } catch {
         failed = true;
+        log.error('Could not stop workers');
       }
+
+      const cleanup = Promise.allSettled(close.map(async (step) => step()));
+      let timer: NodeJS.Timeout;
+      const deadline = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 5000);
+      });
+      const results = await Promise.race([cleanup, deadline]).finally(() => clearTimeout(timer));
+      if (!results || results.some((result) => result.status === 'rejected')) {
+        failed = true;
+        log.error(results ? 'Database cleanup failed' : 'Database cleanup timed out');
+      }
+      if (!failed) log.info('✅ Graceful shutdown completed');
       exit(failed ? 1 : 0);
     })();
     return running;

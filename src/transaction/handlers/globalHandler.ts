@@ -41,7 +41,8 @@ export abstract class GlobalHandler implements Handler {
     protected readonly contractAddresses: ContractAddresses,
     protected readonly origin: BridgeOrigin,
     protected readonly originProvider: ethers.Provider | viaEthers.Provider,
-    protected readonly destinationProvider: ethers.Provider | viaEthers.Provider
+    protected readonly destinationProvider: ethers.Provider | viaEthers.Provider,
+    protected readonly shutdown?: AbortSignal
   ) {
     const ethereum = origin === BridgeOrigin.Ethereum;
     this.l1Provider = ethereum ? originProvider : destinationProvider;
@@ -62,7 +63,7 @@ export abstract class GlobalHandler implements Handler {
   abstract handle(): Promise<boolean>;
 
   protected getL1Wallet(): L1NonceWallet {
-    return this.nonceWalletManager.getL1Wallet(this.l1Provider);
+    return this.nonceWalletManager.getL1Wallet(this.l1Provider, this.shutdown);
   }
 
   protected getL2Wallet(): L2NonceWallet {

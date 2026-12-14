@@ -1,3 +1,4 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { GlobalHandler } from '../globalHandler';
 import { Transaction, TransactionStatus } from '../../../entities/transactions.entity';
 import {
@@ -76,7 +77,7 @@ export class StalePendingTransactionHandler extends GlobalHandler {
         logger.error('Error processing stale transaction', {
           transactionId: transaction.id,
           finalizedTxHash: transaction.finalizedTransactionHash,
-          error: error instanceof Error ? error.message : String(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
       }
     }
@@ -240,7 +241,7 @@ export class StalePendingTransactionHandler extends GlobalHandler {
         logger.error('Error processing stale VaultControllerTransaction', {
           vctId: vct.id,
           txHash: vct.transactionHash,
-          error: error instanceof Error ? error.message : String(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
       }
     }
