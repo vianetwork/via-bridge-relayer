@@ -351,9 +351,12 @@ CI runs these on Node 24 (24.11 or newer). Run them before opening a pull reques
 npm ci --ignore-scripts
 npm run build
 npm run format:check   # npm run format rewrites files with Oxfmt
+npm run lint           # Oxlint checks src and scripts. Use npm run lint:fix for safe fixes.
 npm run konsistent     # class exports named after their file, re-exports only in the listed index files
 npm run check:dupes    # jscpd: copies of 5+ lines and 50 tokens in src, contract ABIs excluded
 ```
+
+Oxlint rejects nested ternaries. Database, GraphQL, entity and transformer modules cannot import from `src/transaction`. Unused variables, explicit `any` and application console calls produce warnings.
 
 Keep the duplication limit in `.jscpd.json` at or below the measured percentage. `npm run health` reports without failing.
 
