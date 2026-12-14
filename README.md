@@ -154,7 +154,7 @@ npm run dev:watch
 
 Pending records the destination hash before broadcast. The database holds the message payload and hash, but lacks the signed transaction bytes needed to resume a send after a crash.
 
-- **Sending to Ethereum.** A first-attempt `INSUFFICIENT_FUNDS` rejection releases only the Pending row matching both hashes and stops the batch. The next poll rechecks delivery before signing. The failover provider counts its own retries and sends the same bytes. An HTTP 429, a lost response or a nonce conflict keeps the claim even if a later attempt reports low balance.
+- **Sending to Ethereum.** On a first-attempt `INSUFFICIENT_FUNDS` rejection, the relayer stops the batch and tries to release the Pending row matching both hashes. If the release succeeds, the next poll rechecks delivery before signing. If the release fails and the row remains, discovery skips it even after funding. An operator must investigate. The failover provider counts its own retries and sends the same bytes. An HTTP 429, a lost response or a nonce conflict keeps the claim even if a later attempt reports low balance.
 - **Sending to Via.** The native provider returns numeric errors and can retry a throttled request internally. A low-balance reply can follow an earlier send. The claim stays Pending and funding the wallet alone does not restart this relay.
 
 Discovery skips recorded source hashes, including Failed rows. After the timeout, the stale worker marks a missing or reverted receipt Failed. A missing receipt does not prove that the network rejected the transaction. Check the destination hash and message state before intervention. Obtain owner approval before repairing any existing row.
