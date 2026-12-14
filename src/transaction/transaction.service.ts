@@ -18,6 +18,7 @@ import { WithdrawalStateUpdatedHandler } from './handlers/finalize/withdrawalSta
 import { StalePendingTransactionHandler } from './handlers/stale/stalePendingTransactionHandler';
 
 export class TransactionService {
+  private readonly shutdown = new AbortController();
   private readonly workers: TransactionWorker[];
 
   constructor(
@@ -60,7 +61,8 @@ export class TransactionService {
           contractAddresses,
           origin,
           ethereum ? providerEth : providerVia,
-          ethereum ? providerVia : providerEth
+          ethereum ? providerVia : providerEth,
+          this.shutdown.signal
         );
         return new TransactionWorker(new TransactionProcessor(handler, origin), pollingInterval);
       });
@@ -74,6 +76,7 @@ export class TransactionService {
 
   /** Resolves false when a worker failed, so the process can exit nonzero after cleanup. */
   async stopWorkers(): Promise<boolean> {
+    this.shutdown.abort();
     const timeoutMs = appConfig.shutdownTimeout;
     let failed = 0;
     // Count each failure as it settles: a slow peer must not hide it behind the deadline.
@@ -85,14 +88,16 @@ export class TransactionService {
       )
     );
     let timer: NodeJS.Timeout;
-    const deadline = new Promise<void>((resolve) => {
+    const deadline = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => {
         logger.warn('Worker shutdown timed out, continuing database cleanup', { timeoutMs });
-        resolve();
+        resolve(false);
       }, timeoutMs);
     });
-    await Promise.race([drained, deadline]).finally(() => clearTimeout(timer));
+    const completed = await Promise.race([drained.then(() => true), deadline]).finally(() =>
+      clearTimeout(timer)
+    );
     if (failed) logger.error('Workers failed before shutdown', { failed });
-    return !failed;
+    return completed && !failed;
   }
 }

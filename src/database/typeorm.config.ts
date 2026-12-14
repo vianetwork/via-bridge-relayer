@@ -44,7 +44,7 @@ export const relayerDataSourceOptions: DataSourceOptions = {
   applicationName: 'via-bridge-relayer',
   migrationsRun: false,
   synchronize: process.env.NODE_ENV !== 'production',
-  logging: process.env.NODE_ENV === 'development',
+  logging: false,
   subscribers: [],
   migrations: ['dist/migrations/*.js'],
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
@@ -61,7 +61,7 @@ export const graphDataSourceOptions: DataSourceOptions = {
   applicationName: 'via-bridge-relayer-graph',
   migrationsRun: false,
   synchronize: false, // Never synchronize graph DB - it's managed externally
-  logging: process.env.NODE_ENV === 'development',
+  logging: false,
   subscribers: [],
   migrations: [],
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
@@ -74,7 +74,6 @@ export const typeOrmModuleOptions: DataSourceOptions = relayerDataSourceOptions;
 export const relayerDataSource = new DataSource({
   ...relayerDataSourceOptions,
   entities: RELAYER_ENTITIES,
-  migrations: ['src/migrations/*.ts'],
 });
 
 // Graph DataSource - for graph entities (subgraph data)

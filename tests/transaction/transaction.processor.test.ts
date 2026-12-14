@@ -54,3 +54,41 @@ test('a deferred batch names the relay direction', async () => {
     expect.objectContaining({ handler: 'BridgeFinalizeHandler', origin: 'Via' })
   );
 });
+
+test('a denied query reports its direction and SQLSTATE without transmitting driver details', async () => {
+  const { QueryFailedError } = await import('typeorm');
+  class Discovery {
+    async handle(): Promise<boolean> {
+      throw new QueryFailedError(
+        'marker query',
+        ['marker parameter'],
+        Object.assign(new Error('marker remote'), { code: '42501' })
+      );
+    }
+  }
+  const processor = new TransactionProcessor(new Discovery(), BridgeOrigin.Via);
+  expect(await processor.processNextBatch()).toBe(false);
+  expect(logger.error).toHaveBeenCalledWith('Worker deferred batch', {
+    handler: 'Discovery',
+    origin: 'Via',
+    category: 'Database error',
+    sqlState: '42501',
+  });
+});
+
+test('a PostgreSQL pool rejection is distinguishable from an RPC failure', async () => {
+  const { DatabaseError } = await import('pg');
+  const error = Object.assign(new DatabaseError('marker', 0, 'error'), { code: '53300' });
+  class Lookup {
+    async handle(): Promise<boolean> {
+      throw error;
+    }
+  }
+  await new TransactionProcessor(new Lookup(), BridgeOrigin.Ethereum).processNextBatch();
+  expect(logger.error).toHaveBeenCalledWith('Worker deferred batch', {
+    handler: 'Lookup',
+    origin: 'Ethereum',
+    category: 'Database error',
+    sqlState: '53300',
+  });
+});

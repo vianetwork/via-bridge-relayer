@@ -274,3 +274,18 @@ test.each([false, true])(
     expect(cancel).toHaveBeenCalledTimes(1);
   }
 );
+
+test('console-only startup does not create a log directory', async () => {
+  process.env = { ...originalEnv, NODE_ENV: 'development', ENABLE_FILE_LOGGING: 'false' };
+  jest.resetModules();
+  const fs = await import('node:fs');
+  const mkdir = jest.spyOn(fs.default, 'mkdirSync');
+  try {
+    const logger = (await import('../../src/utils/logger')).default;
+    expect(logger.transports).toHaveLength(1);
+    expect(mkdir).not.toHaveBeenCalledWith('logs', expect.anything());
+    logger.close();
+  } finally {
+    mkdir.mockRestore();
+  }
+});

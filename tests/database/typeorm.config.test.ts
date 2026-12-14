@@ -64,4 +64,6 @@ test('migration CLI targets the app database when only individual settings are s
   expect(cli.driver.database).toBe('fixture');
   expect(cli.driver.database).toBe(relayerDataSource.driver.database);
   expect(cli.options.synchronize).toBe(false);
+  expect(cli.options.migrations).toEqual(['src/migrations/*.ts']);
+  expect(relayerDataSource.options.migrations).toEqual(['dist/migrations/*.js']);
 });

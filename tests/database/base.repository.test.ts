@@ -121,10 +121,7 @@ describe('BaseRepository', () => {
 
       await repository.disconnect();
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        '❌ Error disconnecting from database:',
-        disconnectError
-      );
+      expect(consoleSpy).toHaveBeenCalledWith('Database disconnect failed');
       expect(repository.isDbConnected()).toBe(false);
 
       consoleSpy.mockRestore();
@@ -189,7 +186,7 @@ describe('BaseRepository', () => {
       mockRepository.save.mockRejectedValue(saveError);
 
       await expect(repository.create({ name: 'test' })).rejects.toThrow('Save failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error creating entity:', saveError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });
@@ -230,7 +227,7 @@ describe('BaseRepository', () => {
       mockRepository.findOne.mockRejectedValue(findError);
 
       await expect(repository.findById(1)).rejects.toThrow('Find failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error finding entity by ID:', findError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });
@@ -290,7 +287,7 @@ describe('BaseRepository', () => {
       mockRepository.find.mockRejectedValue(findError);
 
       await expect(repository.findMany()).rejects.toThrow('Find failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error finding entities:', findError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });
@@ -324,7 +321,7 @@ describe('BaseRepository', () => {
       mockRepository.update.mockRejectedValue(updateError);
 
       await expect(repository.update(1, { name: 'test' })).rejects.toThrow('Update failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error updating entity:', updateError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });
@@ -355,7 +352,7 @@ describe('BaseRepository', () => {
       mockRepository.delete.mockRejectedValue(deleteError);
 
       await expect(repository.delete(1)).rejects.toThrow('Delete failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error deleting entity:', deleteError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });
@@ -397,7 +394,7 @@ describe('BaseRepository', () => {
       mockRepository.count.mockRejectedValue(countError);
 
       await expect(repository.count()).rejects.toThrow('Count failed');
-      expect(consoleSpy).toHaveBeenCalledWith('❌ Error counting entities:', countError);
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
     });

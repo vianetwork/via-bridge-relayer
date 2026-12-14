@@ -1,3 +1,4 @@
+import logger from '../../../../src/utils/logger';
 import { ethers } from 'ethers';
 import { VaultControllerUpdateHandler } from '../../../../src/transaction/handlers/finalize/vaultControllerUpdateHandler';
 import { BridgeOrigin } from '../../../../src/types/types';
@@ -8,7 +9,8 @@ jest.mock('ethers', () => {
   return { ...actual, ethers: { ...actual.ethers, Contract: jest.fn() } };
 });
 
-test('the vault checks and submits the same exact hashes and excludes included shares', async () => {
+function setup() {
+  const controller = new AbortController();
   const events = [1, 2, 3].map((id) => ({
     id: String(id),
     transactionHash: ethers.toBeHex(id, 32),
@@ -55,9 +57,29 @@ test('the vault checks and submits the same exact hashes and excludes included s
     {} as any,
     BridgeOrigin.Via,
     {} as any,
-    {} as any
+    {} as any,
+    controller.signal
   );
   jest.spyOn(handler as any, 'getL1Wallet').mockReturnValue({});
+  return { handler, contract, transactions, createTransaction, hashes, controller };
+}
+
+test('draining stops further inclusion checks, writes and vault submissions', async () => {
+  const { handler, controller, contract, transactions } = setup();
+  const logError = jest.spyOn(logger, 'error');
+  contract.withdrawalInfo.mockImplementationOnce(async () => {
+    controller.abort();
+    return { batchNumber: 7n };
+  });
+  expect(await handler.handle()).toBe(false);
+  expect(contract.withdrawalInfo).toHaveBeenCalledTimes(1);
+  expect(contract.updateWithdrawalState).not.toHaveBeenCalled();
+  expect(transactions.updateStatusBatch).not.toHaveBeenCalled();
+  expect(logError).not.toHaveBeenCalled();
+});
+
+test('the vault checks and submits the same exact hashes and excludes included shares', async () => {
+  const { handler, contract, transactions, createTransaction, hashes } = setup();
   expect(await handler.handle()).toBe(true);
   expect(contract.withdrawalInfo.mock.calls.flat()).toEqual(hashes);
   expect(contract.updateWithdrawalState).toHaveBeenCalledWith(

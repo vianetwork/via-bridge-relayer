@@ -44,3 +44,34 @@ test('a cleanup error still closes the rest and exits 1', async () => {
   expect(closed).toEqual(['graph']);
   expect(exit).toHaveBeenCalledWith(1);
 });
+
+test('a rejected drain still closes both databases without reporting success', async () => {
+  const { shutdown, exit, closed } = run(Promise.reject(new Error('stop')));
+  await shutdown('SIGTERM');
+  expect(closed).toEqual(['relayer', 'graph']);
+  expect(exit).toHaveBeenCalledWith(1);
+  expect(jest.requireMock('../../src/utils/logger').log.info).not.toHaveBeenCalledWith(
+    expect.stringContaining('completed')
+  );
+});
+
+test('one stalled close cannot block the other or keep the process alive', async () => {
+  jest.useFakeTimers();
+  try {
+    const stalled = jest.fn(() => new Promise<void>(() => {}));
+    const other = jest.fn(async () => {});
+    const exit = jest.fn();
+    const shutdown = gracefulShutdown(async () => true, [stalled, other], exit);
+    const first = shutdown('SIGTERM');
+    expect(shutdown('SIGINT')).toBe(first);
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(stalled).toHaveBeenCalledTimes(1);
+    expect(exit).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    await first;
+    expect(exit).toHaveBeenCalledWith(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});

@@ -38,24 +38,12 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
   }
 
   async connect(): Promise<void> {
-    try {
-      if (!this.dataSource.isInitialized) {
-        await this.dataSource.initialize();
-      }
-
-      this.repository = this.dataSource.getRepository(this.entityClass);
-      this.isConnected = true;
-    } catch (error) {
-      const isTestEnvironment =
-        process.env.NODE_ENV === 'test' ||
-        process.env.JEST_WORKER_ID !== undefined ||
-        typeof (global as any).describe === 'function';
-
-      if (!isTestEnvironment) {
-        console.error('❌ Database connection failed:', error);
-      }
-      throw error;
+    if (!this.dataSource.isInitialized) {
+      await this.dataSource.initialize();
     }
+
+    this.repository = this.dataSource.getRepository(this.entityClass);
+    this.isConnected = true;
   }
 
   async disconnect(): Promise<void> {
@@ -77,8 +65,8 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
     state.isDisconnecting = true;
     state.disconnectPromise = this.dataSource
       .destroy()
-      .catch((error) => {
-        console.error('❌ Error disconnecting from database:', error);
+      .catch(() => {
+        console.error('Database disconnect failed');
       })
       .finally(() => {
         state.isDisconnecting = false;
@@ -101,30 +89,12 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
 
   // Basic CRUD operations
   async create(data: DeepPartial<T>): Promise<T> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      const entity = this.repository.create(data);
-      return await this.repository.save(entity);
-    } catch (error) {
-      console.error('❌ Error creating entity:', error);
-      throw error;
-    }
+    const repository = this.getRepository();
+    return repository.save(repository.create(data));
   }
 
   async findById(id: string | number): Promise<T | null> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      return await this.repository.findOne({ where: { id } as any });
-    } catch (error) {
-      console.error('❌ Error finding entity by ID:', error);
-      throw error;
-    }
+    return this.getRepository().findOne({ where: { id } as any });
   }
 
   async findMany(
@@ -133,61 +103,24 @@ export abstract class BaseRepository<T extends ObjectLiteral> {
     limit?: number,
     order?: FindOptionsOrder<T>
   ): Promise<T[]> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      const result = await this.repository.find({
-        where: findOptions,
-        select,
-        take: limit,
-        order,
-      });
-      return result;
-    } catch (error) {
-      console.error('❌ Error finding entities:', error);
-      throw error;
-    }
+    return this.getRepository().find({
+      where: findOptions,
+      select,
+      take: limit,
+      order,
+    });
   }
 
   async update(id: string | number, data: DeepPartial<T>): Promise<void> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      await this.repository.update(id, data as any);
-    } catch (error) {
-      console.error('❌ Error updating entity:', error);
-      throw error;
-    }
+    await this.getRepository().update(id, data as any);
   }
 
   async delete(id: string | number): Promise<void> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      await this.repository.delete(id);
-    } catch (error) {
-      console.error('❌ Error deleting entity:', error);
-      throw error;
-    }
+    await this.getRepository().delete(id);
   }
 
   async count(findOptions: FindOptionsWhere<T> = {}): Promise<number> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      return await this.repository.count({ where: findOptions });
-    } catch (error) {
-      console.error('❌ Error counting entities:', error);
-      throw error;
-    }
+    return this.getRepository().count({ where: findOptions });
   }
 }
 

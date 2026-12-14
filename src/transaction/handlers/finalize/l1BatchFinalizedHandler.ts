@@ -1,3 +1,4 @@
+import { workerErrorFields } from '../../workerErrorFields';
 import { GlobalHandler } from '../globalHandler';
 import { Transaction, TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
@@ -130,7 +131,7 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
       } catch (error) {
         logger.error('Error checking L1 batch finalization', {
           l1BatchNumber,
-          error: error instanceof Error ? error.message : String(error),
+          ...workerErrorFields(error, this.constructor.name, this.origin),
         });
       }
     }
@@ -181,7 +182,7 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
     } catch (error) {
       logger.error('Error calling zks_getL1BatchDetails', {
         l1BatchNumber,
-        error: error instanceof Error ? error.message : String(error),
+        ...workerErrorFields(error, this.constructor.name, this.origin),
       });
       throw error;
     }

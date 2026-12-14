@@ -35,7 +35,7 @@ function event(index: number, blockNumber = 150) {
 const delivered = (status: boolean) =>
   ethers.AbiCoder.defaultAbiCoder().encode(['bool', 'address'], [status, ethers.ZeroAddress]);
 
-function setup(origin = BridgeOrigin.Ethereum) {
+function setup(origin = BridgeOrigin.Ethereum, shutdown?: AbortSignal) {
   const events = [event(1)];
   const recorded = new Set<string>();
   const rows: Transaction[] = [];
@@ -116,7 +116,8 @@ function setup(origin = BridgeOrigin.Ethereum) {
     addresses,
     origin,
     source as any,
-    destination as any
+    destination as any,
+    shutdown
   );
   return { handler, source, destination, transactions, events, recorded, rows, sent, index };
 }
@@ -350,4 +351,17 @@ test('a lost second response defers the rest of the batch and leaves both attemp
   expect(await handler.handle()).toBe(true);
   expect(destination.broadcastTransaction).toHaveBeenCalledTimes(3);
   expect(rows.map((row) => row.subgraphId)).toEqual(events.map((e) => e.id));
+});
+
+test('a drain during discovery prevents a new relay claim and send', async () => {
+  const controller = new AbortController();
+  const { handler, destination, transactions, sent } = setup(BridgeOrigin.Via, controller.signal);
+  destination.call.mockImplementationOnce(async () => {
+    controller.abort();
+    return delivered(false);
+  });
+  expect(await handler.handle()).toBe(false);
+  expect(transactions.claim).not.toHaveBeenCalled();
+  expect(sent).toHaveLength(0);
+  expect(logger.error).not.toHaveBeenCalled();
 });
