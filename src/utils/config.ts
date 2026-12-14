@@ -1,8 +1,5 @@
 import { displayUrl } from './displayUrl';
-import * as dotenv from 'dotenv';
-
-// Load environment variables from .env file if it exists
-const dotenvResult = dotenv.config();
+import { dotenvResult, l1GraphSchema, l2GraphSchema } from './environment';
 
 /**
  * Comprehensive configuration class that loads and validates all environment variables
@@ -176,8 +173,8 @@ export class AppConfig {
       );
 
       // Graph Database Schemas
-      this.l1GraphSchema = this.getString('L1_GRAPH_SCHEMA', 'sgd3');
-      this.l2GraphSchema = this.getString('L2_GRAPH_SCHEMA', 'sgd2');
+      this.l1GraphSchema = l1GraphSchema;
+      this.l2GraphSchema = l2GraphSchema;
 
       // The Graph API Configuration
       this.useTheGraphForL1 = this.getBoolean('USE_THEGRAPH_FOR_L1', false);

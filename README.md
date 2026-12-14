@@ -100,8 +100,10 @@ Copy `.env.example` to `.env` and configure the following variables:
 
 ### Subgraph Configuration
 
-- `L1_GRAPH_SCHEMA`: PostgreSQL schema for L1 subgraph data (e.g., `sgd3`)
-- `L2_GRAPH_SCHEMA`: PostgreSQL schema for L2 subgraph data (e.g., `sgd2`)
+For the two schema names, the process environment takes precedence over `.env`. Missing or empty values use the defaults below.
+
+- `L1_GRAPH_SCHEMA`: PostgreSQL schema for L1 subgraph data (default `sgd3`)
+- `L2_GRAPH_SCHEMA`: PostgreSQL schema for L2 subgraph data (default `sgd2`)
 
 ## Usage
 
@@ -120,12 +122,14 @@ npm start
 
 ### Database Operations
 
+Migration generation compares the relayer entities with the database and writes a file. Review it before running migrations. On upgrades, verify migration history first. Before the batch-finalization migration, status 5 meant VaultUpdated. After it, status 5 means L1BatchFinalized and 6 means VaultUpdated. If the history is missing or inconsistent, stop and obtain owner approval before repairing any rows.
+
 ```bash
 # Create database
 npm run create-db
 
 # Generate migration
-npm run migration:generate
+npm run migration:generate -- src/migrations/DescribeChange
 
 # Run migrations
 npm run migration:run

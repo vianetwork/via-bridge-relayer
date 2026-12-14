@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import 'dotenv/config';
+import '../utils/environment';
 import { RELAYER_ENTITIES, GRAPH_ENTITIES } from '../entities';
 
 // Build relayer database URL
@@ -30,7 +30,7 @@ function getGraphDbUrl(): string {
   return `postgres://${username}:${password}@${host}:${port}/${database}`;
 }
 
-const relayerDbUrl = getRelayerDbUrl();
+export const relayerDbUrl = getRelayerDbUrl();
 const graphDbUrl = getGraphDbUrl();
 
 // Relayer DataSource configuration
