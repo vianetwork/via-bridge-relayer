@@ -1,8 +1,9 @@
+import { l1GraphSchema } from '../utils/environment';
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transformer';
 import { hexTransformer } from '../transformers/hex.transformer';
 
-@Entity({ name: 'message_sent', schema: process.env.L1_GRAPH_SCHEMA, synchronize: false })
+@Entity({ name: 'message_sent', schema: l1GraphSchema, synchronize: false })
 export class L1MessageSent {
   @PrimaryColumn({ type: 'text' })
   public readonly id!: string;

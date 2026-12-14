@@ -4,7 +4,7 @@ import {
 } from '../entities/vaultControllerTransaction.entity';
 import { RelayerBaseRepository } from './base.repository';
 import { graphDataSource } from './typeorm.config';
-import { appConfig } from '../utils/config';
+import { l1GraphSchema } from '../utils/environment';
 
 export interface WithdrawalStateUpdatedEvent {
   id: string;
@@ -93,8 +93,6 @@ export class VaultControllerTransactionRepository extends RelayerBaseRepository<
       await graphDataSource.initialize();
     }
 
-    const schema = appConfig.l1GraphSchema;
-
     // Build the query to get WithdrawalStateUpdated events from subgraph
     const query = `
       SELECT 
@@ -105,7 +103,7 @@ export class VaultControllerTransactionRepository extends RelayerBaseRepository<
         block_number as "blockNumber",
         block_timestamp as "blockTimestamp",
         transaction_hash as "transactionHash"
-      FROM "${schema}"."withdrawal_state_updated"
+      FROM "${l1GraphSchema}"."withdrawal_state_updated"
       WHERE l_1_batch = ANY($1)
         AND block_number <= $2
       ORDER BY block_number ASC

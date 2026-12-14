@@ -1,5 +1,4 @@
 import 'reflect-metadata';
-// Entity decorators capture the subgraph schemas at import time.
 import { appConfig } from './utils/config';
 import { gracefulShutdown } from './utils/gracefulShutdown';
 import { ContractAddresses } from './types/types';

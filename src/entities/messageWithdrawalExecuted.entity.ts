@@ -1,3 +1,4 @@
+import { l1GraphSchema } from '../utils/environment';
 import { Entity, Column } from 'typeorm';
 import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transformer';
 import { hexTransformer } from '../transformers/hex.transformer';
@@ -5,7 +6,7 @@ import { BridgeExecution } from './bridgeExecution.entity';
 
 @Entity({
   name: 'message_withdrawal_executed',
-  schema: process.env.L1_GRAPH_SCHEMA || 'sgd3',
+  schema: l1GraphSchema,
   synchronize: false,
 })
 export class MessageWithdrawalExecuted extends BridgeExecution {

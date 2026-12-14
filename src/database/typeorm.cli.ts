@@ -1,13 +1,11 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import { config } from 'dotenv';
+import { relayerDbUrl } from './typeorm.config';
 import { RELAYER_ENTITIES } from '../entities';
-
-config();
 
 export default new DataSource({
   type: 'postgres',
-  url: process.env.DATABASE_URL,
+  url: relayerDbUrl,
   synchronize: false,
   logging: true,
   entities: RELAYER_ENTITIES,
