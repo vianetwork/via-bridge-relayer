@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars */
 import { TransactionRepository } from '../../database/transaction.repository';
 import { DepositExecutedRepository } from '../../database/depositExecuted.repository';
 import { L2MessageSentRepository } from '../../database/l2MessageSent.repository';

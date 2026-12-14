@@ -30,6 +30,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run format:check
+      - run: npm run lint
       - run: npm run konsistent
       # npm test requires fixes for 19 tests on main.
       - run: npm run check:dupes
