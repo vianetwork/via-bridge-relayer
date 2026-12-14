@@ -68,11 +68,21 @@ export class GraphQLClient {
     this.config = config;
   }
 
-  async query<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  query(query: string, variables?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  query<T>(
+    query: string,
+    variables: Record<string, unknown>,
+    decode: (data: Record<string, unknown>) => T
+  ): Promise<T>;
+  async query(
+    query: string,
+    variables?: Record<string, unknown>,
+    decode: (data: Record<string, unknown>) => unknown = (data) => data
+  ): Promise<unknown> {
     const { retryAttempts = 3, retryDelay = 1000 } = this.config;
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.executeQuery<T>(query, variables);
+        return await this.executeQuery(query, variables, decode);
       } catch (error) {
         const failure =
           error instanceof GraphQLClientError ? error : new GraphQLClientError('Network error');
@@ -92,7 +102,11 @@ export class GraphQLClient {
     }
   }
 
-  private async executeQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  private async executeQuery(
+    query: string,
+    variables: Record<string, unknown> | undefined,
+    decode: (data: Record<string, unknown>) => unknown
+  ) {
     const { endpoint, apiKey, requestTimeout = 30000 } = this.config;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -112,7 +126,7 @@ export class GraphQLClient {
       }
 
       const json = (await response.json()) as {
-        data?: T;
+        data?: Record<string, unknown>;
         errors?: { extensions?: { code?: string } }[];
       };
       if (Array.isArray(json?.errors) && json.errors.length) {
@@ -130,7 +144,7 @@ export class GraphQLClient {
       ) {
         throw new GraphQLClientError('Invalid response', status);
       }
-      return json.data;
+      return decode(json.data);
     } catch (error) {
       if (error instanceof GraphQLClientError) throw error;
       const { name, cause } = (error ?? {}) as { name?: string; cause?: NodeJS.ErrnoException };

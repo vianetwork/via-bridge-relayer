@@ -25,7 +25,7 @@ test('an exhausted Graph request logs the handler and safe fields once', async (
   });
   class Discovery {
     handle() {
-      return client.query<boolean>('query {}');
+      return client.query('query {}', {}, () => true);
     }
   }
   const processor = new TransactionProcessor(new Discovery());
