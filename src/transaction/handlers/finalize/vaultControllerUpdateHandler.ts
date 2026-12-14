@@ -152,7 +152,7 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         });
 
         // Filter out withdrawals that have already been processed on L1
-        const { pendingEvents, alreadyProcessedEvents } =
+        const { pendingEvents, alreadyProcessedEvents, messageHashes, totalShares } =
           await this.filterAlreadyProcessedWithdrawals(withdrawalEvents, l1VaultAddress);
 
         // Update status for transactions whose withdrawals are already processed
@@ -191,8 +191,6 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         const pendingTransactions = transactions.filter((tx) =>
           pendingTxHashes.has(tx.finalizedTransactionHash.toLowerCase())
         );
-
-        const { messageHashes, totalShares } = this.computeBatchData(pendingEvents);
 
         logger.info('Calling updateWithdrawalState on VaultController', {
           l1BatchNumber,
@@ -256,27 +254,6 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
     return hasProcessedItems;
   }
 
-  private computeBatchData(events: MessageWithdrawalExecuted[]): {
-    messageHashes: string[];
-    totalShares: bigint;
-  } {
-    const messageHashes: string[] = [];
-    let totalShares = 0n;
-
-    for (const event of events) {
-      const payload = ethers.AbiCoder.defaultAbiCoder().encode(
-        ['uint256', 'uint8', 'address', 'address', 'uint256'],
-        [event.vaultNonce, 2, event.l1Vault, event.receiver, event.shares]
-      );
-      const messageHash = ethers.keccak256(payload);
-      messageHashes.push(messageHash);
-
-      totalShares += BigInt(event.shares);
-    }
-
-    return { messageHashes, totalShares };
-  }
-
   /**
    * Filters out withdrawal events that have already been processed on L1.
    * Checks each event's messageHash against the vaultController.withdrawalInfo to see
@@ -285,10 +262,9 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
   private async filterAlreadyProcessedWithdrawals(
     events: MessageWithdrawalExecuted[],
     l1VaultAddress: string
-  ): Promise<{
-    pendingEvents: MessageWithdrawalExecuted[];
-    alreadyProcessedEvents: MessageWithdrawalExecuted[];
-  }> {
+  ) {
+    const messageHashes: string[] = [];
+    let totalShares = 0n;
     const vaultController = new ethers.Contract(
       l1VaultAddress,
       VAULT_CONTROLLER_ABI,
@@ -318,10 +294,12 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
         alreadyProcessedEvents.push(event);
       } else {
         pendingEvents.push(event);
+        messageHashes.push(messageHash);
+        totalShares += BigInt(event.shares);
       }
     }
 
-    return { pendingEvents, alreadyProcessedEvents };
+    return { pendingEvents, alreadyProcessedEvents, messageHashes, totalShares };
   }
 
   /**

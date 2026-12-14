@@ -1,10 +1,9 @@
+import { ethers } from 'ethers';
 import type {
   MessageSentSource,
   WithdrawalSource,
   WithdrawalStateSource,
 } from '../database/interfaces';
-import type { WithdrawalStateUpdatedEvent } from '../database/vaultControllerTransaction.repository';
-import type { L1MessageSent, MessageWithdrawalExecuted } from '../entities';
 import { GraphQLClient } from './graphqlClient';
 import {
   MESSAGE_SENT_QUERY,
@@ -12,59 +11,78 @@ import {
   WITHDRAWAL_STATE_UPDATED_BY_L1_BATCH_QUERY,
 } from './queries';
 
-type GraphRow<T> = Record<keyof T, string>;
+function bytes(value: unknown, length?: number) {
+  if (!ethers.isHexString(value, length ?? true) || value === '0x')
+    throw new Error('Invalid bytes');
+  return value;
+}
+
+function uint(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{1,78}$/.test(value) || BigInt(value) > ethers.MaxUint256) {
+    throw new Error('Invalid unsigned integer');
+  }
+  return value;
+}
+
+const safeUint = (value: unknown) => ethers.getNumber(uint(value));
+
+function events<T>(rows: unknown, fields: (row: Record<string, unknown>) => T) {
+  if (!Array.isArray(rows)) throw new Error('Missing event collection');
+  return rows.map((row) => {
+    if (typeof row?.id !== 'string' || !row.id.trim()) throw new Error('Invalid event ID');
+    return {
+      id: row.id as string,
+      transactionHash: bytes(row.transactionHash, 32),
+      blockNumber: safeUint(row.blockNumber),
+      ...fields(row),
+    };
+  });
+}
 
 export class SubgraphRepository
   implements MessageSentSource, WithdrawalSource, WithdrawalStateSource
 {
-  private readonly client: GraphQLClient;
+  constructor(private readonly client: GraphQLClient) {}
 
-  constructor(client: GraphQLClient) {
-    this.client = client;
-  }
-
-  async getEventsSinceBlock(lastBlock: number, safeBlock: number, limit: number, afterId = '') {
-    const { messageSents } = await this.client.query<{ messageSents: GraphRow<L1MessageSent>[] }>(
+  getEventsSinceBlock(lastBlock: number, safeBlock: number, limit: number, afterId = '') {
+    return this.client.query(
       MESSAGE_SENT_QUERY,
-      { lastBlock: String(lastBlock), afterId, safeBlock: String(safeBlock), limit }
+      { lastBlock: String(lastBlock), afterId, safeBlock: String(safeBlock), limit },
+      ({ messageSents }) =>
+        events(messageSents, (row) => ({
+          payload: bytes(row.payload),
+          blockTimestamp: safeUint(row.blockTimestamp),
+        }))
     );
-    return messageSents.map((row) => ({
-      ...row,
-      blockNumber: Number(row.blockNumber),
-      blockTimestamp: Number(row.blockTimestamp),
-    }));
   }
 
   async getEventsByTransactionHashes(hashes: string[]) {
     if (!hashes.length) return [];
-    const { messageWithdrawalExecuteds } = await this.client.query<{
-      messageWithdrawalExecuteds: GraphRow<MessageWithdrawalExecuted>[];
-    }>(MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY, {
-      hashes: hashes.map((hash) => (hash.startsWith('0x') ? hash : '0x' + hash).toLowerCase()),
-    });
-    return messageWithdrawalExecuteds.map((row) => ({
-      ...row,
-      vaultNonce: Number(row.vaultNonce),
-      shares: Number(row.shares),
-      blockNumber: Number(row.blockNumber),
-    }));
+    return this.client.query(
+      MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY,
+      { hashes: hashes.map((hash) => (hash.startsWith('0x') ? hash : '0x' + hash).toLowerCase()) },
+      ({ messageWithdrawalExecuteds }) =>
+        events(messageWithdrawalExecuteds, (row) => ({
+          vaultNonce: uint(row.vaultNonce),
+          shares: uint(row.shares),
+          l1Vault: bytes(row.l1Vault, 20),
+          receiver: bytes(row.receiver, 20),
+        }))
+    );
   }
 
   async getWithdrawalStateUpdatedEvents(batches: number[], maxBlock: number, limit: number) {
     if (!batches.length) return [];
-    const { withdrawalStateUpdateds } = await this.client.query<{
-      withdrawalStateUpdateds: GraphRow<WithdrawalStateUpdatedEvent>[];
-    }>(WITHDRAWAL_STATE_UPDATED_BY_L1_BATCH_QUERY, {
-      l1Batches: batches.map(String),
-      maxBlock: String(maxBlock),
-      limit,
-    });
-    return withdrawalStateUpdateds.map((row) => ({
-      ...row,
-      l1Batch: Number(row.l1Batch),
-      messageCount: Number(row.messageCount),
-      blockNumber: Number(row.blockNumber),
-      blockTimestamp: Number(row.blockTimestamp),
-    }));
+    return this.client.query(
+      WITHDRAWAL_STATE_UPDATED_BY_L1_BATCH_QUERY,
+      { l1Batches: batches.map(String), maxBlock: String(maxBlock), limit },
+      ({ withdrawalStateUpdateds }) =>
+        events(withdrawalStateUpdateds, (row) => ({
+          l1Batch: safeUint(row.l1Batch),
+          exchangeRate: uint(row.exchangeRate),
+          messageCount: safeUint(row.messageCount),
+          blockTimestamp: safeUint(row.blockTimestamp),
+        }))
+    );
   }
 }

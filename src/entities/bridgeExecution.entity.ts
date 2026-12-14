@@ -6,8 +6,8 @@ export abstract class BridgeExecution {
   @PrimaryColumn({ type: 'text' })
   public readonly id!: string;
 
-  @Column({ type: 'numeric', transformer: bigIntNumberTransformer })
-  public readonly shares!: number;
+  @Column({ type: 'numeric' })
+  public readonly shares!: string;
 
   @Column({ type: 'bigint', transformer: bigIntNumberTransformer, name: 'block_number' })
   public readonly blockNumber!: number;
