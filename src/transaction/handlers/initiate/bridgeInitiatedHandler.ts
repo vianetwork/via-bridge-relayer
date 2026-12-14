@@ -1,169 +1,130 @@
 import { ethers } from 'ethers';
+import type { L1MessageSent, L2MessageSent } from '../../../entities';
+import { TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
+import { rpcErrorFields } from '../../../utils/failoverProvider';
 import logger from '../../../utils/logger';
 import { GlobalHandler } from '../globalHandler';
-import { TransactionStatus, L1MessageSent, L2MessageSent } from '../../../entities';
 
 export class BridgeInitiatedHandler extends GlobalHandler {
   async handle(): Promise<boolean> {
-    const lastProcessedBlockFromDb = await this.transactionRepository.getLastProcessedBlock(
-      this.origin
+    const start = Math.max(
+      this.startingBlock,
+      await this.transactionRepository.getLastProcessedBlock(this.origin)
     );
-    const lastProcessedBlock = Math.max(lastProcessedBlockFromDb, this.startingBlock);
-
-    const limit = this.transactionBatchSize;
-
-    if (this.origin === BridgeOrigin.Via) {
-      const safeBlock = await this.getLastConfirmedBlockNumber(
-        this.originProvider,
-        this.originBlockConfirmations
-      );
-      const events = await this.l2MessageSentRepository.getEventsSinceBlock(
-        lastProcessedBlock,
-        safeBlock,
-        limit
-      );
-      return this.processNewBridgeInitiatedEvents(events);
+    if (this.origin === BridgeOrigin.Ethereum) {
+      const probe = await this.unseenEvents(start, Number.MAX_SAFE_INTEGER).next();
+      if (probe.done) return false;
     }
 
-    // The inclusive cursor can return known hashes even when the bridge is idle.
-    const probe = await this.l1MessageSentRepository.getEventsSinceBlock(
-      lastProcessedBlock,
-      Number.MAX_SAFE_INTEGER,
-      limit
+    // The index can change during the head read. Reopen the inclusive block with no probe cursor.
+    const safeBlock = await this.getLastConfirmedBlockNumber(
+      this.originProvider,
+      this.originBlockConfirmations
     );
-    for (const event of probe) {
-      if (
-        await this.transactionRepository.findByBridgeInitiatedTransactionHash(event.transactionHash)
-      )
-        continue;
-
-      const safeBlock = await this.getLastConfirmedBlockNumber(
-        this.originProvider,
-        this.originBlockConfirmations
-      );
-      const confirmed = await this.l1MessageSentRepository.getEventsSinceBlock(
-        lastProcessedBlock,
-        safeBlock,
-        limit
-      );
-      return this.processNewBridgeInitiatedEvents(confirmed);
-    }
-    return false;
-  }
-
-  private async processNewBridgeInitiatedEvents(
-    events: Array<L1MessageSent | L2MessageSent>
-  ): Promise<boolean> {
-    let hasProcessed = false;
-    for (const event of events) {
+    let submitted = 0;
+    for await (const event of this.unseenEvents(start, safeBlock)) {
       try {
-        const transactionHash = event.transactionHash;
+        const [delivered] = await this.getDestinationMessageManagerContract().getMessageInfo(
+          ethers.keccak256(event.payload)
+        );
+        if (delivered === true) continue;
+        if (delivered !== false) throw new Error('Unrecognized message status');
 
-        logger.debug('Processing event', { eventId: event.id, transactionHash });
-
-        const txExists =
-          await this.transactionRepository.findByBridgeInitiatedTransactionHash(transactionHash);
-
-        if (txExists) {
-          logger.debug('Transaction already exists, skipping:', { transactionHash });
-          continue;
-        }
-
-        const payload = event.payload;
-
-        const alreadyRelayed = await this.isMessageAlreadyRelayed(payload);
-        if (alreadyRelayed) {
-          logger.debug('Message already relayed on destination chain, skipping:', {
-            transactionHash,
-            payloadHash: ethers.keccak256(payload),
-          });
-          continue;
-        }
-
-        // Determine event type
-        const eventType =
-          this.origin === BridgeOrigin.Ethereum ? 'DepositMessageSent' : 'WithdrawalSent';
-
-        // Send transaction to destination
-        const contractTx = await this.finalizeBridgeTransaction({ payload });
-
-        logger.info('Transaction sent successfully:', {
-          bridgeTxHash: transactionHash,
-          finalizedTxHash: contractTx.hash,
-        });
-
-        await this.transactionRepository.create({
-          bridgeInitiatedTransactionHash: transactionHash,
-          finalizedTransactionHash: contractTx.hash,
-          status: TransactionStatus.Pending,
-          payload: payload,
-          origin: this.origin,
-          eventType: eventType,
-          subgraphId: event.id,
-          originBlockNumber: Number(event.blockNumber),
-        });
-
-        hasProcessed = true;
+        if (await this.submit(event)) submitted++;
+        if (submitted === this.transactionBatchSize) break;
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        const errorStack = error instanceof Error ? error.stack : undefined;
-        logger.error('Error processing event', {
-          eventId: event.id,
-          error: errorMessage,
-          stack: errorStack,
+        logger.error('Relay deferred', {
+          origin: this.origin,
+          bridgeTxHash: event.transactionHash,
+          ...rpcErrorFields(error),
         });
         return false;
       }
     }
-    return hasProcessed;
+    return submitted > 0;
   }
 
-  private async finalizeBridgeTransaction(transaction: any): Promise<any> {
-    const payload = transaction.payload;
+  private async *unseenEvents(block: number, safeBlock: number) {
+    const source =
+      this.origin === BridgeOrigin.Ethereum
+        ? this.l1MessageSentRepository
+        : this.l2MessageSentRepository;
+    let afterId = '';
+    for (;;) {
+      const page = await source.getEventsSinceBlock(
+        block,
+        safeBlock,
+        this.transactionBatchSize,
+        afterId
+      );
+      if (!page.length) return;
+      for (const { blockNumber, id, transactionHash } of page) {
+        if (
+          !Number.isSafeInteger(blockNumber) ||
+          blockNumber > safeBlock ||
+          blockNumber < block ||
+          (blockNumber === block && id <= afterId) ||
+          typeof id !== 'string' ||
+          !id ||
+          !ethers.isHexString(transactionHash, 32)
+        ) {
+          throw new Error('Invalid message page');
+        }
+        block = blockNumber;
+        afterId = id;
+      }
+      const known = await this.transactionRepository.knownHashes(
+        page.map((event) => event.transactionHash)
+      );
+      for (const event of page) {
+        if (!known.has(event.transactionHash.toLowerCase())) yield event;
+      }
+      if (page.length < this.transactionBatchSize) return;
+    }
+  }
 
-    const bridgeContract = this.getDestinationBridgeContract();
+  private async submit(event: L1MessageSent | L2MessageSent): Promise<boolean> {
+    const { to, data } =
+      await this.getDestinationBridgeContract().receiveMessage.populateTransaction(event.payload);
     const wallet = this.getDestinationWallet();
-    const destinationChain = this.origin === BridgeOrigin.Ethereum ? 'Via' : 'Ethereum';
+    return wallet.submissions.runExclusive(async () => {
+      const { signed, hash } = await wallet.signRelay({ to, data });
+      if (!hash) throw new Error('Missing signed transaction hash');
+      // A lost broadcast response must leave a real hash for receipt reconciliation.
+      const claimed = await this.transactionRepository.claim({
+        bridgeInitiatedTransactionHash: event.transactionHash,
+        finalizedTransactionHash: hash,
+        status: TransactionStatus.Pending,
+        payload: event.payload,
+        origin: this.origin,
+        eventType: this.origin === BridgeOrigin.Ethereum ? 'DepositMessageSent' : 'WithdrawalSent',
+        subgraphId: event.id,
+        originBlockNumber: event.blockNumber,
+      });
+      if (!claimed) return false;
 
-    logger.info('Attempting to send transaction', {
-      destinationChain,
-      walletAddress: wallet.address,
-      origin: this.origin,
+      try {
+        await this.destinationProvider.broadcastTransaction(signed);
+      } catch (error) {
+        if (ethers.isError(error, 'INSUFFICIENT_FUNDS')) {
+          try {
+            await this.transactionRepository.releasePending(event.transactionHash, hash);
+          } catch (releaseError) {
+            logger.error('Could not release rejected relay', {
+              finalizedTxHash: hash,
+              ...rpcErrorFields(releaseError),
+            });
+          }
+        }
+        // Stop the page before a later block can advance the discovery cursor.
+        throw error;
+      }
+      logger.info('Transaction sent', {
+        bridgeTxHash: event.transactionHash,
+        finalizedTxHash: hash,
+      });
+      return true;
     });
-
-    try {
-      const tx = await bridgeContract.receiveMessage.populateTransaction(payload);
-      return await wallet.sendTransaction({
-        to: tx.to,
-        data: tx.data,
-      });
-    } catch (txError) {
-      const errorMsg = txError instanceof Error ? txError.message : String(txError);
-      const errorStack = txError instanceof Error ? txError.stack : undefined;
-      logger.error('Failed to send transaction', {
-        error: errorMsg,
-        stack: errorStack,
-        destinationChain,
-        walletAddress: wallet.address,
-      });
-      throw txError;
-    }
-  }
-
-  private async isMessageAlreadyRelayed(payload: string): Promise<boolean> {
-    const messageManagerContract = this.getDestinationMessageManagerContract();
-    const payloadHash = ethers.keccak256(payload);
-
-    try {
-      const [status] = await messageManagerContract.getMessageInfo(payloadHash);
-      return status;
-    } catch (error) {
-      logger.warn('Failed to check message relay status, proceeding with relay', {
-        payloadHash,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
   }
 }

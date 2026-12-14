@@ -1,258 +1,124 @@
+import { In, IsNull, LessThan, MoreThan, Not } from 'typeorm';
 import { Transaction, TransactionStatus } from '../entities/transactions.entity';
 import { BridgeOrigin } from '../types/types';
 import { RelayerBaseRepository } from './base.repository';
-import logger from '../utils/logger';
-import { log } from '../utils/logger';
+
+type PendingRelay = Required<
+  Pick<
+    Transaction,
+    | 'bridgeInitiatedTransactionHash'
+    | 'finalizedTransactionHash'
+    | 'origin'
+    | 'eventType'
+    | 'subgraphId'
+    | 'originBlockNumber'
+    | 'payload'
+  >
+> & { status: TransactionStatus.Pending };
 
 export class TransactionRepository extends RelayerBaseRepository<Transaction> {
   constructor() {
     super(Transaction);
   }
 
-  public async create(data: {
-    bridgeInitiatedTransactionHash: string;
-    finalizedTransactionHash: string;
-    status: number;
-    origin: number;
-    eventType: string;
-    subgraphId: string;
-    originBlockNumber: number;
-    payload: string;
-  }): Promise<Transaction> {
-    const repository = this.getRepository();
-    const transaction = repository.create(data);
-    return await repository.save(transaction);
-  }
-
-  // createTransaction method removed as it depended on BridgeInitiatedEvent
-  // Use create() directly with Partial<Transaction>
-
-  async updateStatus(
-    transactionId: number,
-    status: TransactionStatus,
-    blockNumber?: number,
-    l1BatchNumber?: number
-  ): Promise<void> {
-    const updateData: { status: TransactionStatus; blockNumber?: number; l1BatchNumber?: number } =
-      { status, blockNumber };
-    if (l1BatchNumber !== undefined) {
-      updateData.l1BatchNumber = l1BatchNumber;
-    }
-    await this.update(transactionId, updateData);
-  }
-
-  async getTransactionsByStatus(
-    status: TransactionStatus,
-    origin: BridgeOrigin,
-    limit?: number,
-    toBlockNumber?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    const queryBuilder = repository
-      .createQueryBuilder('transaction')
-      .where('transaction.status = :status', { status })
-      .andWhere('transaction.origin = :origin', { origin })
-      .orderBy('transaction.createdAt', 'ASC');
-
-    if (toBlockNumber !== undefined) {
-      queryBuilder.andWhere(
-        '(transaction.blockNumber <= :toBlockNumber OR transaction.blockNumber IS NULL)',
-        { toBlockNumber }
-      );
-    }
-
-    if (limit) {
-      queryBuilder.limit(limit);
-    }
-
-    return await queryBuilder.getMany();
-  }
-
-  async getFailedTransactionsWithNoRefunds(
-    origin: BridgeOrigin,
-    limit?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    return await repository
-      .createQueryBuilder('transaction')
-      .leftJoin(
-        'refund_transaction_relations',
-        'refundRel',
-        'refundRel.transaction_id = transaction.id'
-      )
-      .where('transaction.status = :status', {
-        status: TransactionStatus.Failed,
-      })
-      .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('refundRel.transaction_id IS NULL')
-      .orderBy('transaction.createdAt', 'ASC')
-      .limit(limit)
-      .getMany();
-  }
-
-  async findByBridgeInitiatedTransactionHash(
-    bridgeInitiatedTransactionHash: string
-  ): Promise<Transaction | null> {
-    const transactions = await this.findMany({
-      bridgeInitiatedTransactionHash,
+  async knownHashes(hashes: string[]): Promise<Set<string>> {
+    const rows = await this.getRepository().find({
+      select: { bridgeInitiatedTransactionHash: true },
+      where: { bridgeInitiatedTransactionHash: In(hashes) },
     });
-    return transactions.length > 0 ? transactions[0] : null;
+    return new Set(rows.map((row) => row.bridgeInitiatedTransactionHash.toLowerCase()));
   }
 
-  async findBySubgraphId(subgraphId: string): Promise<Transaction | null> {
-    const transactions = await this.findMany({ subgraphId });
-    return transactions.length > 0 ? transactions[0] : null;
+  // The source hash index is non-unique. Concurrent claims must serialize before either caller sends.
+  async claim(row: PendingRelay): Promise<boolean> {
+    return this.getRepository().manager.transaction('SERIALIZABLE', async (manager) => {
+      const { bridgeInitiatedTransactionHash } = row;
+      if (await manager.existsBy(Transaction, { bridgeInitiatedTransactionHash })) return false;
+      await manager.insert(Transaction, row);
+      return true;
+    });
   }
 
-  async getLastProcessedBlock(origin: BridgeOrigin): Promise<number> {
-    const repository = this.getRepository();
-    const result = await repository
-      .createQueryBuilder('transaction')
-      .select('MAX(transaction.originBlockNumber)', 'maxBlock')
-      .where('transaction.origin = :origin', { origin })
-      .getRawOne();
-
-    return result && result.maxBlock ? Number(result.maxBlock) : 0;
+  releasePending(bridgeInitiatedTransactionHash: string, finalizedTransactionHash: string) {
+    return this.getRepository().delete({
+      bridgeInitiatedTransactionHash,
+      finalizedTransactionHash,
+      status: TransactionStatus.Pending,
+    });
   }
 
-  async getTransactionByFinalizedHash(
-    finalizedTransactionHash: string
-  ): Promise<Transaction | null> {
-    const transactions = await this.findMany({ finalizedTransactionHash });
-    return transactions.length > 0 ? transactions[0] : null;
+  async getLastProcessedBlock(origin: BridgeOrigin) {
+    const row = await this.getRepository()
+      .createQueryBuilder('tx')
+      .select('MAX(tx.originBlockNumber)', 'height')
+      .where({ origin })
+      .getRawOne<{ height: string | null }>();
+    return Number(row?.height ?? 0);
   }
 
-  async getStatistics(): Promise<{
-    totalTransactions: number;
-    pendingTransactions: number;
-    completedTransactions: number;
-    failedTransactions: number;
-    averageProcessingTime: number;
-  }> {
-    if (!this.isConnected) {
-      throw new Error('Database not connected');
-    }
-
-    try {
-      const [
-        totalTransactions,
-        pendingTransactions,
-        completedTransactions,
-        failedTransactions,
-        avgProcessingTimeResult,
-      ] = await Promise.all([
-        this.repository.count(),
-        this.repository.count({ where: { status: TransactionStatus.Pending } }),
-        this.repository.count({
-          where: { status: TransactionStatus.Finalized },
-        }),
-        this.repository.count({ where: { status: TransactionStatus.Failed } }),
-        this.repository.query(`
-          SELECT AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) as avgProcessingTime 
-          FROM transactions 
-          WHERE status = 'COMPLETED' AND updated_at IS NOT NULL
-        `),
-      ]);
-
-      return {
-        totalTransactions,
-        pendingTransactions,
-        completedTransactions,
-        failedTransactions,
-        averageProcessingTime: avgProcessingTimeResult[0]?.avgProcessingTime || 0,
-      };
-    } catch (error) {
-      log.error('❌ Error fetching transaction statistics:', error);
-      throw error;
-    }
-  }
-
-  async getNextTransactionBatch(
-    filterConditions: any,
-    limit: number = 100
-  ): Promise<Transaction[]> {
-    return await this.findMany(filterConditions, undefined, limit);
-  }
-
-  async getLastFinalizedBlock(origin: BridgeOrigin): Promise<number> {
-    const repository = this.getRepository();
-    const result = await repository
-      .createQueryBuilder('transaction')
-      .select('MAX(transaction.blockNumber)', 'maxBlock')
-      .where('transaction.origin = :origin', { origin })
-      .andWhere('transaction.status IN (:...statuses)', {
-        statuses: [
-          TransactionStatus.Finalized,
-          TransactionStatus.L1BatchFinalized,
-          TransactionStatus.VaultUpdated,
-        ],
-      })
-      .getRawOne();
-
-    return result && result.maxBlock ? Number(result.maxBlock) : 0;
-  }
-
-  async getFinalizedTransactionsWithoutL1BatchNumber(
+  async pendingRelays(
     origin: BridgeOrigin,
-    limit?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    const queryBuilder = repository
-      .createQueryBuilder('transaction')
-      .where('transaction.status = :status', { status: TransactionStatus.Finalized })
-      .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('transaction.l1BatchNumber IS NULL')
-      .orderBy('transaction.createdAt', 'ASC');
+    after: number,
+    limit: number
+  ): Promise<Pick<Transaction, 'id' | 'finalizedTransactionHash'>[]> {
+    return this.getRepository().find({
+      select: { id: true, finalizedTransactionHash: true },
+      where: { origin, status: TransactionStatus.Pending, id: MoreThan(after) },
+      order: { id: 'ASC' },
+      take: limit,
+    });
+  }
 
-    if (limit) {
-      queryBuilder.limit(limit);
-    }
+  async finalizePending(
+    origin: BridgeOrigin,
+    finalizedTransactionHash: string,
+    blockNumber: number
+  ) {
+    const result = await this.getRepository().update(
+      { origin, finalizedTransactionHash, status: TransactionStatus.Pending },
+      { status: TransactionStatus.Finalized, blockNumber }
+    );
+    return Boolean(result.affected);
+  }
 
-    return await queryBuilder.getMany();
+  async updateStalePending(
+    id: number,
+    status: TransactionStatus.Failed | TransactionStatus.Finalized,
+    blockNumber?: number
+  ) {
+    const result = await this.getRepository().update(
+      { id, status: TransactionStatus.Pending },
+      { status, blockNumber }
+    );
+    return Boolean(result.affected);
+  }
+
+  async getFinalizedTransactionsWithoutL1BatchNumber(origin: BridgeOrigin, limit?: number) {
+    return this.findMany(
+      { origin, status: TransactionStatus.Finalized, l1BatchNumber: IsNull() },
+      undefined,
+      limit,
+      { createdAt: 'ASC' }
+    );
   }
 
   async updateL1BatchNumber(transactionId: number, l1BatchNumber: number): Promise<void> {
     await this.update(transactionId, { l1BatchNumber });
   }
 
-  async getFinalizedTransactionsWithL1BatchNumber(
-    origin: BridgeOrigin,
-    limit?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    const queryBuilder = repository
-      .createQueryBuilder('transaction')
-      .where('transaction.status = :status', { status: TransactionStatus.L1BatchFinalized })
-      .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('transaction.l1BatchNumber IS NOT NULL')
-      .orderBy('transaction.l1BatchNumber', 'ASC')
-      .addOrderBy('transaction.createdAt', 'ASC');
-
-    if (limit) {
-      queryBuilder.limit(limit);
-    }
-
-    return await queryBuilder.getMany();
+  async getFinalizedTransactionsWithL1BatchNumber(origin: BridgeOrigin, limit?: number) {
+    return this.withL1Batch(origin, TransactionStatus.L1BatchFinalized, limit);
   }
 
-  async getFinalizedTransactionsForL1BatchCheck(
-    origin: BridgeOrigin,
-    limit?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    const queryBuilder = repository
-      .createQueryBuilder('transaction')
-      .where('transaction.status = :status', { status: TransactionStatus.Finalized })
-      .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('transaction.l1BatchNumber IS NOT NULL')
-      .orderBy('transaction.l1BatchNumber', 'ASC')
-      .addOrderBy('transaction.createdAt', 'ASC');
+  async getFinalizedTransactionsForL1BatchCheck(origin: BridgeOrigin, limit?: number) {
+    return this.withL1Batch(origin, TransactionStatus.Finalized, limit);
+  }
 
-    if (limit) {
-      queryBuilder.limit(limit);
-    }
-
-    return await queryBuilder.getMany();
+  private withL1Batch(origin: BridgeOrigin, status: TransactionStatus, limit?: number) {
+    return this.findMany({ origin, status, l1BatchNumber: Not(IsNull()) }, undefined, limit, {
+      l1BatchNumber: 'ASC',
+      createdAt: 'ASC',
+    });
   }
 
   async updateStatusByL1BatchNumber(
@@ -260,63 +126,37 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     origin: BridgeOrigin,
     status: TransactionStatus
   ): Promise<void> {
-    const repository = this.getRepository();
-    await repository
-      .createQueryBuilder()
-      .update(Transaction)
-      .set({ status })
-      .where('l1BatchNumber = :l1BatchNumber', { l1BatchNumber })
-      .andWhere('origin = :origin', { origin })
-      .andWhere('status = :currentStatus', { currentStatus: TransactionStatus.Finalized })
-      .execute();
+    await this.getRepository().update(
+      { l1BatchNumber, origin, status: TransactionStatus.Finalized },
+      { status }
+    );
   }
 
   async updateStatusBatch(transactionIds: number[], status: TransactionStatus): Promise<void> {
-    if (transactionIds.length === 0) return;
-
-    const repository = this.getRepository();
-    await repository
-      .createQueryBuilder()
-      .update(Transaction)
-      .set({ status })
-      .whereInIds(transactionIds)
-      .execute();
+    if (transactionIds.length) await this.getRepository().update(transactionIds, { status });
   }
 
   async linkToVaultControllerTransaction(
     transactionIds: number[],
     vaultControllerTransactionId: number
   ): Promise<void> {
-    if (transactionIds.length === 0) return;
-
-    const repository = this.getRepository();
-    await repository
-      .createQueryBuilder()
-      .update(Transaction)
-      .set({ vaultControllerTransaction: { id: vaultControllerTransactionId } } as any)
-      .whereInIds(transactionIds)
-      .execute();
+    if (transactionIds.length) {
+      await this.getRepository().update(transactionIds, {
+        vaultControllerTransaction: { id: vaultControllerTransactionId },
+      });
+    }
   }
 
-  async getStalePendingTransactions(
-    origin: BridgeOrigin,
-    timeoutMinutes: number,
-    limit?: number
-  ): Promise<Transaction[]> {
-    const repository = this.getRepository();
-    const cutoffTime = new Date(Date.now() - timeoutMinutes * 60 * 1000);
-
-    const queryBuilder = repository
-      .createQueryBuilder('transaction')
-      .where('transaction.status = :status', { status: TransactionStatus.Pending })
-      .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('transaction.createdAt < :cutoffTime', { cutoffTime })
-      .orderBy('transaction.createdAt', 'ASC');
-
-    if (limit) {
-      queryBuilder.limit(limit);
-    }
-
-    return await queryBuilder.getMany();
+  async getStalePendingTransactions(origin: BridgeOrigin, timeoutMinutes: number, limit?: number) {
+    return this.findMany(
+      {
+        origin,
+        status: TransactionStatus.Pending,
+        createdAt: LessThan(new Date(Date.now() - timeoutMinutes * 60000)),
+      },
+      undefined,
+      limit,
+      { createdAt: 'ASC' }
+    );
   }
 }

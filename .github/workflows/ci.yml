@@ -31,7 +31,7 @@ jobs:
       - run: npm run build
       - run: npm run format:check
       - run: npm run konsistent
-      # npm test requires fixes for 19 tests on main.
+      - run: npm test
       - run: npm run check:dupes
 
   # Adapted from via-bridge-frontend (limit zizmor to CI so publishing findings stay separate).

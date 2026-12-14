@@ -1,11 +1,12 @@
-/**
- * GraphQL query strings for The Graph via-bridge subgraph
- */
-
 export const MESSAGE_SENT_QUERY = `
-  query MessageSents($lastBlock: BigInt!, $safeBlock: BigInt!, $limit: Int!) {
+  query MessageSents($lastBlock: BigInt!, $afterId: ID!, $safeBlock: BigInt!, $limit: Int!) {
     messageSents(
-      where: { blockNumber_gte: $lastBlock, blockNumber_lte: $safeBlock }
+      where: {
+        and: [
+          { blockNumber_lte: $safeBlock }
+          { or: [{ blockNumber_gt: $lastBlock }, { blockNumber: $lastBlock, id_gt: $afterId }] }
+        ]
+      }
       orderBy: blockNumber
       orderDirection: asc
       first: $limit
@@ -19,51 +20,11 @@ export const MESSAGE_SENT_QUERY = `
   }
 `;
 
-export const DEPOSIT_MESSAGE_SENT_QUERY = `
-  query DepositMessageSents($lastBlock: BigInt!, $safeBlock: BigInt!, $limit: Int!) {
-    depositMessageSents(
-      where: { blockNumber_gte: $lastBlock, blockNumber_lte: $safeBlock }
-      orderBy: blockNumber
-      orderDirection: asc
-      first: $limit
-    ) {
-      id
-      vaultNonce
-      l1Vault
-      l2Vault
-      receiver
-      shares
-      blockNumber
-      blockTimestamp
-      transactionHash
-    }
-  }
-`;
-
-export const MESSAGE_WITHDRAWAL_EXECUTED_QUERY = `
-  query MessageWithdrawalExecuteds($lastBlock: BigInt!, $safeBlock: BigInt!, $limit: Int!) {
-    messageWithdrawalExecuteds(
-      where: { blockNumber_gte: $lastBlock, blockNumber_lte: $safeBlock }
-      orderBy: blockNumber
-      orderDirection: asc
-      first: $limit
-    ) {
-      id
-      vaultNonce
-      l1Vault
-      receiver
-      shares
-      blockNumber
-      blockTimestamp
-      transactionHash
-    }
-  }
-`;
-
 export const MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY = `
   query MessageWithdrawalExecutedsByHashes($hashes: [Bytes!]!) {
     messageWithdrawalExecuteds(
       where: { transactionHash_in: $hashes }
+      first: 1000
     ) {
       id
       vaultNonce
@@ -71,26 +32,6 @@ export const MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY = `
       receiver
       shares
       blockNumber
-      blockTimestamp
-      transactionHash
-    }
-  }
-`;
-
-export const WITHDRAWAL_STATE_UPDATED_QUERY = `
-  query WithdrawalStateUpdateds($lastBlock: BigInt!, $safeBlock: BigInt!, $limit: Int!) {
-    withdrawalStateUpdateds(
-      where: { blockNumber_gte: $lastBlock, blockNumber_lte: $safeBlock }
-      orderBy: blockNumber
-      orderDirection: asc
-      first: $limit
-    ) {
-      id
-      l1Batch
-      exchangeRate
-      messageCount
-      blockNumber
-      blockTimestamp
       transactionHash
     }
   }

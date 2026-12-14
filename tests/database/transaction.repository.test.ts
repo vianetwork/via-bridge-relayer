@@ -1,248 +1,110 @@
+import { In, MoreThan, Repository } from 'typeorm';
 import { TransactionRepository } from '../../src/database/transaction.repository';
 import { Transaction, TransactionStatus } from '../../src/entities/transactions.entity';
 import { BridgeOrigin } from '../../src/types/types';
-import { BaseRepository } from '../../src/database/base.repository';
 
-// Mock the base repository
-jest.mock('../../src/database/base.repository');
+const row = {
+  bridgeInitiatedTransactionHash: '0x' + 'ab'.repeat(32),
+  finalizedTransactionHash: '0x' + 'cd'.repeat(32),
+  origin: BridgeOrigin.Via,
+  originBlockNumber: 150,
+  status: TransactionStatus.Pending,
+  eventType: 'WithdrawalSent',
+  subgraphId: 'message',
+  payload: '0x12',
+} as const;
 
-// Mock logger
-jest.mock('../../src/utils/logger', () => ({
-  __esModule: true,
-  default: {
-    info: jest.fn(),
-    error: jest.fn(),
-  },
-  log: {
-    info: jest.fn(),
-    error: jest.fn(),
-  },
-}));
+function setup() {
+  const repository = new TransactionRepository();
+  const manager = { existsBy: jest.fn(), insert: jest.fn() };
+  const transaction = jest.fn(async (_level, run) => run(manager));
+  const update = jest.fn().mockResolvedValue({ affected: 1 });
+  const remove = jest.fn().mockResolvedValue({ affected: 1 });
+  const find = jest.fn().mockResolvedValue([row]);
+  jest.spyOn(repository, 'getRepository').mockReturnValue({
+    manager: { transaction },
+    update,
+    delete: remove,
+    find,
+  } as unknown as Repository<Transaction>);
+  return { repository, manager, transaction, update, remove, find };
+}
 
-describe('TransactionRepository', () => {
-  let repository: TransactionRepository;
-  let mockBaseRepository: any;
-  let mockRepository: any;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-
-    mockRepository = {
-      create: jest.fn(),
-      save: jest.fn(),
-      createQueryBuilder: jest.fn(),
-      count: jest.fn(),
-      query: jest.fn(),
-      findOne: jest.fn(),
-    };
-
-    mockBaseRepository = {
-      getRepository: jest.fn().mockReturnValue(mockRepository),
-      create: jest.fn(),
-      update: jest.fn(),
-      findMany: jest.fn(),
-      isConnected: true,
-    };
-
-    // Mock the BaseRepository prototype methods
-    jest
-      .spyOn(BaseRepository.prototype, 'getRepository')
-      .mockImplementation(mockBaseRepository.getRepository);
-    jest.spyOn(BaseRepository.prototype, 'create').mockImplementation(mockBaseRepository.create);
-    jest.spyOn(BaseRepository.prototype, 'update').mockImplementation(mockBaseRepository.update);
-    jest
-      .spyOn(BaseRepository.prototype, 'findMany')
-      .mockImplementation(mockBaseRepository.findMany);
-    Object.defineProperty(BaseRepository.prototype, 'isConnected', {
-      get: () => mockBaseRepository.isConnected,
-      configurable: true,
-    });
-
-    repository = new TransactionRepository();
+test('the claim rechecks and inserts the whole pending attempt in one serializable transaction', async () => {
+  const { repository, manager, transaction } = setup();
+  manager.existsBy.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect(await repository.claim(row)).toBe(true);
+  expect(await repository.claim(row)).toBe(false);
+  expect(transaction).toHaveBeenCalledWith('SERIALIZABLE', expect.any(Function));
+  expect(manager.existsBy).toHaveBeenCalledWith(Transaction, {
+    bridgeInitiatedTransactionHash: row.bridgeInitiatedTransactionHash,
   });
+  expect(manager.insert).toHaveBeenCalledWith(Transaction, row);
+  expect(manager.insert).toHaveBeenCalledTimes(1);
+});
 
-  describe('create', () => {
-    it('should create transaction and log success', async () => {
-      const logger = require('../../src/utils/logger');
-      const transactionData = {
-        bridgeInitiatedTransactionHash: '0x123',
-        status: TransactionStatus.New,
-        vaultNonce: 1,
-        l1Vault: '0x1',
-        l2Vault: '0x2',
-        receiver: '0x3',
-        shares: 100,
-        origin: BridgeOrigin.Ethereum,
-        eventType: 'Deposit',
-        subgraphId: 'sub-1',
-        originBlockNumber: 100,
-      };
-      const createdTransaction = { id: 1, ...transactionData };
-
-      mockRepository.create.mockReturnValue(createdTransaction);
-      mockRepository.save.mockResolvedValue(createdTransaction);
-      mockBaseRepository.getRepository.mockReturnValue(mockRepository);
-
-      const result = await repository.create(transactionData as any);
-
-      expect(mockRepository.create).toHaveBeenCalledWith(transactionData);
-      expect(mockRepository.save).toHaveBeenCalledWith(createdTransaction);
-      expect(result).toBe(createdTransaction);
-    });
+test('a failed commit never reports a successful claim', async () => {
+  const { repository, transaction } = setup();
+  transaction.mockImplementationOnce(async (level, run) => {
+    await run({ existsBy: async () => false, insert: jest.fn() });
+    throw new Error('serialization failure');
   });
+  await expect(repository.claim(row)).rejects.toThrow('serialization failure');
+});
 
-  describe('updateStatus', () => {
-    it('should update transaction status without block number', async () => {
-      await repository.updateStatus(1, TransactionStatus.Pending);
-
-      expect(mockBaseRepository.update).toHaveBeenCalledWith(1, {
-        status: TransactionStatus.Pending,
-        blockNumber: undefined,
-      });
-    });
-
-    it('should update transaction status with block number', async () => {
-      await repository.updateStatus(1, TransactionStatus.Finalized, 12345);
-
-      expect(mockBaseRepository.update).toHaveBeenCalledWith(1, {
-        status: TransactionStatus.Finalized,
-        blockNumber: 12345,
-      });
-    });
+test('a discovery page loads only matching source hashes', async () => {
+  const { repository, find } = setup();
+  find.mockResolvedValueOnce([{ bridgeInitiatedTransactionHash: '0x' + 'aB'.repeat(32) }]);
+  const hashes = [row.bridgeInitiatedTransactionHash, row.finalizedTransactionHash];
+  expect(await repository.knownHashes(hashes)).toEqual(new Set([hashes[0]]));
+  expect(find).toHaveBeenCalledWith({
+    select: { bridgeInitiatedTransactionHash: true },
+    where: { bridgeInitiatedTransactionHash: In(hashes) },
   });
+});
 
-  describe('getTransactionsByStatus', () => {
-    let mockQueryBuilder: any;
-
-    beforeEach(() => {
-      mockQueryBuilder = {
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockReturnThis(),
-        getMany: jest.fn(),
-      };
-      mockRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
-    });
-
-    it('should get transactions by status and origin', async () => {
-      const transactions = [{ id: 1 }, { id: 2 }];
-      mockQueryBuilder.getMany.mockResolvedValue(transactions);
-
-      const result = await repository.getTransactionsByStatus(
-        TransactionStatus.Pending,
-        BridgeOrigin.Ethereum
-      );
-
-      expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.status = :status', {
-        status: TransactionStatus.Pending,
-      });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.origin = :origin', {
-        origin: BridgeOrigin.Ethereum,
-      });
-      expect(mockQueryBuilder.orderBy).toHaveBeenCalledWith('transaction.createdAt', 'ASC');
-      expect(result).toBe(transactions);
-    });
+test('releasing a rejected broadcast matches both hashes and only a still Pending row', async () => {
+  const { repository, remove } = setup();
+  const { bridgeInitiatedTransactionHash, finalizedTransactionHash } = row;
+  await repository.releasePending(bridgeInitiatedTransactionHash, finalizedTransactionHash);
+  expect(remove).toHaveBeenCalledWith({
+    bridgeInitiatedTransactionHash,
+    finalizedTransactionHash,
+    status: TransactionStatus.Pending,
   });
+});
 
-  describe('getFailedTransactionsWithNoRefunds', () => {
-    let mockQueryBuilder: any;
-
-    beforeEach(() => {
-      mockQueryBuilder = {
-        leftJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockReturnThis(),
-        getMany: jest.fn(),
-      };
-      mockRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
+test.each([BridgeOrigin.Via, BridgeOrigin.Ethereum])(
+  'pending rows for origin %i start after the last ID',
+  async (origin) => {
+    const { repository, find } = setup();
+    await repository.pendingRelays(origin, 50, 10);
+    expect(find).toHaveBeenCalledWith({
+      where: { origin, status: TransactionStatus.Pending, id: MoreThan(50) },
+      select: { id: true, finalizedTransactionHash: true },
+      order: { id: 'ASC' },
+      take: 10,
     });
+  }
+);
 
-    it('should get failed transactions without refunds', async () => {
-      const transactions = [{ id: 1 }, { id: 2 }];
-      mockQueryBuilder.getMany.mockResolvedValue(transactions);
-
-      const result = await repository.getFailedTransactionsWithNoRefunds(BridgeOrigin.Ethereum);
-
-      expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
-      expect(mockQueryBuilder.leftJoin).toHaveBeenCalledWith(
-        'refund_transaction_relations',
-        'refundRel',
-        'refundRel.transaction_id = transaction.id'
-      );
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.status = :status', {
-        status: TransactionStatus.Failed,
-      });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('transaction.origin = :origin', {
-        origin: BridgeOrigin.Ethereum,
-      });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('refundRel.transaction_id IS NULL');
-      expect(result).toBe(transactions);
-    });
-  });
-
-  describe('getTransactionByFinalizedHash', () => {
-    it('should find transaction by finalized hash', async () => {
-      const transaction = { id: 1, finalizedTransactionHash: '0x456' };
-      const transactions = [transaction];
-      mockBaseRepository.findMany.mockResolvedValue(transactions);
-
-      const result = await repository.getTransactionByFinalizedHash('0x456');
-
-      expect(mockBaseRepository.findMany).toHaveBeenCalledWith({
-        finalizedTransactionHash: '0x456',
-      });
-      expect(result).toBe(transaction);
-    });
-  });
-
-  describe('getLastFinalizedBlock', () => {
-    let mockQueryBuilder: any;
-
-    beforeEach(() => {
-      mockQueryBuilder = {
-        select: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        getRawOne: jest.fn(),
-      };
-      mockRepository.createQueryBuilder.mockReturnValue(mockQueryBuilder);
-    });
-
-    it('should return max block number for finalized transactions', async () => {
-      mockQueryBuilder.getRawOne.mockResolvedValue({ maxBlock: 100 });
-
-      const result = await repository.getLastFinalizedBlock(BridgeOrigin.Ethereum);
-
-      expect(mockRepository.createQueryBuilder).toHaveBeenCalledWith('transaction');
-      expect(mockQueryBuilder.select).toHaveBeenCalledWith(
-        'MAX(transaction.blockNumber)',
-        'maxBlock'
-      );
-      expect(mockQueryBuilder.where).toHaveBeenCalledWith('transaction.origin = :origin', {
-        origin: BridgeOrigin.Ethereum,
-      });
-      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-        'transaction.status IN (:...statuses)',
-        {
-          statuses: [
-            TransactionStatus.Finalized,
-            TransactionStatus.L1BatchFinalized,
-            TransactionStatus.VaultUpdated,
-          ],
-        }
-      );
-      expect(result).toBe(100);
-    });
-
-    it('should return 0 if no transactions found', async () => {
-      mockQueryBuilder.getRawOne.mockResolvedValue({ maxBlock: null });
-
-      const result = await repository.getLastFinalizedBlock(BridgeOrigin.Ethereum);
-      expect(result).toBe(0);
-    });
-  });
+test('the finalizer and receipt worker each update only rows that are still pending', async () => {
+  const { repository, update } = setup();
+  expect(await repository.finalizePending(row.origin, row.finalizedTransactionHash, 151)).toBe(
+    true
+  );
+  expect(update).toHaveBeenCalledWith(
+    {
+      origin: row.origin,
+      finalizedTransactionHash: row.finalizedTransactionHash,
+      status: TransactionStatus.Pending,
+    },
+    { status: TransactionStatus.Finalized, blockNumber: 151 }
+  );
+  update.mockResolvedValueOnce({ affected: 0 });
+  expect(await repository.updateStalePending(4, TransactionStatus.Failed)).toBe(false);
+  expect(update).toHaveBeenLastCalledWith(
+    { id: 4, status: TransactionStatus.Pending },
+    { status: TransactionStatus.Failed, blockNumber: undefined }
+  );
 });

@@ -1,98 +1,77 @@
-import { GlobalHandler } from '../globalHandler';
-import { TransactionStatus } from '../../../entities/transactions.entity';
 import { BridgeOrigin } from '../../../types/types';
+import { rpcErrorFields } from '../../../utils/failoverProvider';
 import logger from '../../../utils/logger';
-import { DepositExecuted } from '../../../entities/depositExecuted.entity';
-import { MessageWithdrawalExecuted } from '../../../entities/messageWithdrawalExecuted.entity';
+import { GlobalHandler } from '../globalHandler';
 
 export class BridgeFinalizeHandler extends GlobalHandler {
   async handle(): Promise<boolean> {
-    if (this.origin === BridgeOrigin.Via) {
-      const pending = await this.transactionRepository.getTransactionsByStatus(
-        TransactionStatus.Pending,
-        this.origin,
-        1
-      );
-      if (pending.length === 0) return false;
-    }
-
-    const lastFinalizedBlockFromDb = await this.transactionRepository.getLastFinalizedBlock(
-      this.origin
-    );
-    const lastFinalizedBlock = Math.max(lastFinalizedBlockFromDb, this.destinationStartingBlock);
-    const currentBlock = await this.destinationProvider.getBlockNumber();
-    const safeBlock = currentBlock - this.destinationBlockConfirmations;
-
-    logger.debug('Polling new bridge finalized events from DB', {
-      origin: this.origin,
-      lastFinalizedBlockFromDb,
-      destinationStartingBlock: this.destinationStartingBlock,
-      lastFinalizedBlock,
-      currentBlock,
-      safeBlock,
-    });
-
-    // Fetch executed events from Subgraph
-    const executedEvents = await this.getNextBridgeExecutedEvents(lastFinalizedBlock, safeBlock);
-
-    if (executedEvents.length > 0) {
-      // Process events and match with pending transactions
-      return await this.processNewBridgeExecutedEvents(executedEvents);
-    }
-
-    return false;
-  }
-
-  private async getNextBridgeExecutedEvents(
-    lastBlock: number,
-    safeBlock: number
-  ): Promise<Array<DepositExecuted | MessageWithdrawalExecuted>> {
-    const limit = this.transactionBatchSize;
-
-    if (this.origin === BridgeOrigin.Ethereum) {
-      return await this.depositExecutedRepository.getEventsSinceBlock(lastBlock, safeBlock, limit);
-    } else {
-      return await this.messageWithdrawalExecutedRepository.getEventsSinceBlock(
-        lastBlock,
-        safeBlock,
-        limit
-      );
-    }
-  }
-
-  private async processNewBridgeExecutedEvents(events: any[]): Promise<boolean> {
-    let hasProcessedItems = false;
-
-    for (const event of events) {
+    let finalized = 0;
+    for await (const { transactionHash, blockNumber } of this.executions()) {
       try {
-        const transactionHash = event.transactionHash;
-        logger.debug('Processing execution event', { eventId: event.id, transactionHash });
-
-        const transaction =
-          await this.transactionRepository.getTransactionByFinalizedHash(transactionHash);
-
-        if (transaction && transaction.status === TransactionStatus.Pending) {
-          await this.transactionRepository.updateStatus(
-            transaction.id,
-            TransactionStatus.Finalized,
-            Number(event.blockNumber)
-          );
+        if (
+          await this.transactionRepository.finalizePending(
+            this.origin,
+            transactionHash,
+            blockNumber
+          )
+        ) {
           logger.info('Transaction finalized via subgraph event', {
-            bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
             finalizedTxHash: transactionHash,
-            finalizedEventId: event.id,
+            blockNumber,
           });
-          hasProcessedItems = true;
-        } else {
-          logger.debug('No pending transaction found for finalized hash', { transactionHash });
+          if (++finalized === this.transactionBatchSize) break;
         }
       } catch (error) {
-        logger.error('Error processing execution event', { eventId: event.id, error });
-        // A later withdrawal would advance the exclusive cursor past this event.
+        logger.error('Could not finalize pending transaction', {
+          origin: this.origin,
+          finalizedTxHash: transactionHash,
+          blockNumber,
+          ...rpcErrorFields(error),
+        });
         if (this.origin === BridgeOrigin.Via) return false;
       }
     }
+    return finalized > 0;
+  }
 
-    return hasProcessedItems;
+  private async *executions() {
+    let after = 0;
+    let safeBlock: number | undefined;
+    for (;;) {
+      const pending = await this.transactionRepository.pendingRelays(
+        this.origin,
+        after,
+        this.transactionBatchSize
+      );
+      if (!pending.length) return;
+      const hashes = new Set(pending.map((row) => row.finalizedTransactionHash.toLowerCase()));
+      let matches = await this.matchingExecutions(hashes);
+      if (safeBlock === undefined && matches.length) {
+        safeBlock = await this.getLastConfirmedBlockNumber(
+          this.destinationProvider,
+          this.destinationBlockConfirmations
+        );
+        matches = await this.matchingExecutions(hashes);
+      }
+      for (const event of matches) {
+        if (safeBlock !== undefined && event.blockNumber <= safeBlock) yield event;
+      }
+      if (pending.length < this.transactionBatchSize) return;
+      after = pending[pending.length - 1].id;
+    }
+  }
+
+  private async matchingExecutions(hashes: Set<string>) {
+    const source =
+      this.origin === BridgeOrigin.Ethereum
+        ? this.depositExecutedRepository
+        : this.messageWithdrawalExecutedRepository;
+    const events = await source.getEventsByTransactionHashes([...hashes]);
+    return events.filter(
+      (event) =>
+        hashes.has(event.transactionHash.toLowerCase()) &&
+        Number.isSafeInteger(event.blockNumber) &&
+        event.blockNumber > this.destinationStartingBlock
+    );
   }
 }

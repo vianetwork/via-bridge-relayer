@@ -1,7 +1,5 @@
 import 'reflect-metadata';
 
-// TypeORM is now mocked via __mocks__/typeorm.js
-
 // Global test setup
 beforeAll(() => {
   // Mock console methods to reduce test output noise
@@ -34,5 +32,7 @@ process.env.ETHEREUM_BRIDGE_ADDRESS = '0x123456789012345678901234567890123456789
 process.env.VIA_BRIDGE_ADDRESS = '0x1234567890123456789012345678901234567891';
 process.env.RELAYER_PRIVATE_KEY =
   '0x1234567890123456789012345678901234567890123456789012345678901234';
+process.env.L1_BRIDGE_MESSAGE_MANAGER_ADDRESS = '0x' + '33'.repeat(20);
+process.env.L2_BRIDGE_MESSAGE_MANAGER_ADDRESS = '0x' + '44'.repeat(20);
 process.env.ETH_URL = 'http://localhost:8545';
 process.env.VIA_URL = 'http://localhost:8546';

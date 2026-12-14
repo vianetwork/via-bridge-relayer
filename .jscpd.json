@@ -4,6 +4,6 @@
   "ignore": ["**/*.test.ts", "**/*.spec.ts", "src/contracts/**"],
   "minLines": 5,
   "minTokens": 50,
-  "threshold": 3.7,
+  "threshold": 1.73,
   "failOnEmpty": true
 }

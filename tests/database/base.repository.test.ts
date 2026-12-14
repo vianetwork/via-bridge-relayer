@@ -1,79 +1,14 @@
 import { BaseRepository } from '../../src/database/base.repository';
 import { BaseEntity } from '../../src/entities/base.entity';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource } from 'typeorm';
 
-// Mock TypeORM
-jest.mock('typeorm', () => {
-  const mockDecorator = () => (target: any, propertyKey?: string) => {};
-  const mockClassDecorator = () => (target: any) => target;
-
-  return {
-    // Entity decorators
-    Entity: mockClassDecorator,
-
-    // Column decorators
-    PrimaryGeneratedColumn: mockDecorator,
-    Column: mockDecorator,
-    CreateDateColumn: mockDecorator,
-    UpdateDateColumn: mockDecorator,
-
-    // Index and constraint decorators
-    Index: mockDecorator,
-    Unique: mockClassDecorator,
-
-    // Relationship decorators
-    OneToOne: mockDecorator,
-    OneToMany: mockDecorator,
-    ManyToOne: mockDecorator,
-    ManyToMany: mockDecorator,
-    JoinColumn: mockDecorator,
-    JoinTable: mockDecorator,
-
-    // Lifecycle decorators
-    BeforeInsert: mockDecorator,
-    BeforeUpdate: mockDecorator,
-    BeforeRemove: mockDecorator,
-    AfterInsert: mockDecorator,
-    AfterUpdate: mockDecorator,
-    AfterRemove: mockDecorator,
-    AfterLoad: mockDecorator,
-
-    // Classes and functions
-    DataSource: jest.fn(),
-    Repository: jest.fn(),
-    EntityRepository: mockClassDecorator,
-    getRepository: jest.fn(),
-    createConnection: jest.fn(),
-    getConnection: jest.fn(),
-    getManager: jest.fn(),
-
-    // Query builder related
-    SelectQueryBuilder: jest.fn(),
-    UpdateQueryBuilder: jest.fn(),
-    DeleteQueryBuilder: jest.fn(),
-    InsertQueryBuilder: jest.fn(),
-  };
-});
-
-// Mock typeorm config
-jest.mock('../../src/database/typeorm.config', () => ({
-  __esModule: true,
-  default: {
-    isInitialized: false,
-    initialize: jest.fn(),
-    destroy: jest.fn(),
-    getRepository: jest.fn(),
-  },
-}));
-
-// Create a concrete test class
 class TestEntity extends BaseEntity {
   public name: string = 'test';
 }
 
 class TestRepository extends BaseRepository<TestEntity> {
-  constructor() {
-    super(TestEntity);
+  constructor(dataSource: DataSource) {
+    super(TestEntity, dataSource);
   }
 }
 
@@ -100,21 +35,14 @@ describe('BaseRepository', () => {
       getRepository: jest.fn().mockReturnValue(mockRepository),
     };
 
-    // Mock the imported datasource
-    const typeOrmConfig = require('../../src/database/typeorm.config');
-    Object.assign(typeOrmConfig.default, mockDataSource);
-
-    repository = new TestRepository();
-
-    // Clear mocks after setup to avoid clearing setup calls
-    jest.clearAllMocks();
+    repository = new TestRepository(mockDataSource);
   });
 
   describe('constructor', () => {
     it('should initialize with entity class and datasource', () => {
       expect(repository).toBeInstanceOf(BaseRepository);
       expect(repository['entityClass']).toBe(TestEntity);
-      expect(repository['isConnected']).toBe(false);
+      expect(repository.isDbConnected()).toBe(false);
     });
   });
 
@@ -126,23 +54,18 @@ describe('BaseRepository', () => {
 
       expect(mockDataSource.initialize).toHaveBeenCalled();
       expect(mockDataSource.getRepository).toHaveBeenCalledWith(TestEntity);
-      expect(repository['isConnected']).toBe(true);
-      expect(repository['repository']).toBe(mockRepository);
+      expect(repository.isDbConnected()).toBe(true);
+      expect(repository.getRepository()).toBe(mockRepository);
     });
 
     it('should not initialize datasource when already initialized', async () => {
-      // Override the read-only isInitialized property
-      Object.defineProperty(repository['dataSource'], 'isInitialized', {
-        value: true,
-        writable: true,
-        configurable: true,
-      });
+      mockDataSource.isInitialized = true;
 
       await repository.connect();
 
       expect(mockDataSource.initialize).not.toHaveBeenCalled();
       expect(mockDataSource.getRepository).toHaveBeenCalledWith(TestEntity);
-      expect(repository['isConnected']).toBe(true);
+      expect(repository.isDbConnected()).toBe(true);
     });
 
     it('should throw error when connection fails', async () => {
@@ -150,7 +73,7 @@ describe('BaseRepository', () => {
       mockDataSource.initialize.mockRejectedValue(connectionError);
 
       await expect(repository.connect()).rejects.toThrow('Connection failed');
-      expect(repository['isConnected']).toBe(false);
+      expect(repository.isDbConnected()).toBe(false);
     });
 
     it('should not log error in test environment when connection fails', async () => {
@@ -172,43 +95,28 @@ describe('BaseRepository', () => {
     });
 
     it('should destroy datasource when initialized', async () => {
-      // Override the read-only isInitialized property
-      Object.defineProperty(repository['dataSource'], 'isInitialized', {
-        value: true,
-        writable: true,
-        configurable: true,
-      });
+      mockDataSource.isInitialized = true;
 
       await repository.disconnect();
 
       expect(mockDataSource.destroy).toHaveBeenCalled();
-      expect(repository['isConnected']).toBe(false);
+      expect(repository.isDbConnected()).toBe(false);
     });
 
     it('should not destroy datasource when not initialized', async () => {
-      // Override the read-only isInitialized property
-      Object.defineProperty(repository['dataSource'], 'isInitialized', {
-        value: false,
-        writable: true,
-        configurable: true,
-      });
+      mockDataSource.isInitialized = false;
 
       await repository.disconnect();
 
       expect(mockDataSource.destroy).not.toHaveBeenCalled();
-      expect(repository['isConnected']).toBe(false);
+      expect(repository.isDbConnected()).toBe(false);
     });
 
     it('should handle disconnect errors gracefully', async () => {
       const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
       const disconnectError = new Error('Disconnect failed');
 
-      // Override the read-only isInitialized property
-      Object.defineProperty(repository['dataSource'], 'isInitialized', {
-        value: true,
-        writable: true,
-        configurable: true,
-      });
+      mockDataSource.isInitialized = true;
       mockDataSource.destroy.mockRejectedValue(disconnectError);
 
       await repository.disconnect();
@@ -217,7 +125,7 @@ describe('BaseRepository', () => {
         '❌ Error disconnecting from database:',
         disconnectError
       );
-      expect(repository['isConnected']).toBe(false);
+      expect(repository.isDbConnected()).toBe(false);
 
       consoleSpy.mockRestore();
     });
@@ -346,7 +254,7 @@ describe('BaseRepository', () => {
         where: {},
         select: undefined,
         take: undefined,
-        order: { createdAt: 'DESC' },
+        order: undefined,
       });
       expect(result).toBe(entities);
     });

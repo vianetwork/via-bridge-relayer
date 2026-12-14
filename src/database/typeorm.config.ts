@@ -1,9 +1,7 @@
 import 'reflect-metadata';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import { config } from 'dotenv';
-import { ENTITIES, RELAYER_ENTITIES, GRAPH_ENTITIES } from '../entities';
-
-config();
+import 'dotenv/config';
+import { RELAYER_ENTITIES, GRAPH_ENTITIES } from '../entities';
 
 // Build relayer database URL
 function getRelayerDbUrl(): string {

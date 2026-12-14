@@ -25,6 +25,5 @@ module.exports = {
   restoreMocks: true,
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
-    '^typeorm$': '<rootDir>/__mocks__/typeorm.js',
   },
 };

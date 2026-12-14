@@ -1,16 +1,14 @@
-import { Entity, Column, PrimaryColumn } from 'typeorm';
+import { Entity, Column } from 'typeorm';
 import { bigIntNumberTransformer } from '../transformers/bigIntNumber.transformer';
 import { hexTransformer } from '../transformers/hex.transformer';
+import { BridgeExecution } from './bridgeExecution.entity';
 
 @Entity({
   name: 'message_withdrawal_executed',
   schema: process.env.L1_GRAPH_SCHEMA || 'sgd3',
   synchronize: false,
 })
-export class MessageWithdrawalExecuted {
-  @PrimaryColumn({ type: 'text' })
-  public readonly id!: string;
-
+export class MessageWithdrawalExecuted extends BridgeExecution {
   @Column({ type: 'numeric', transformer: bigIntNumberTransformer, name: 'vault_nonce' })
   public readonly vaultNonce!: number;
 
@@ -19,13 +17,4 @@ export class MessageWithdrawalExecuted {
 
   @Column({ type: 'bytea', transformer: hexTransformer })
   public readonly receiver!: string;
-
-  @Column({ type: 'numeric', transformer: bigIntNumberTransformer })
-  public readonly shares!: number;
-
-  @Column({ type: 'bigint', transformer: bigIntNumberTransformer, name: 'block_number' })
-  public readonly blockNumber!: number;
-
-  @Column({ type: 'bytea', transformer: hexTransformer, name: 'transaction_hash' })
-  public readonly transactionHash!: string;
 }

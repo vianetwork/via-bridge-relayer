@@ -1,212 +1,206 @@
-// Mock config first before imports
+import { TransactionService } from '../../src/transaction/transaction.service';
+import { TransactionWorker } from '../../src/transaction/transaction.worker';
+import { BridgeOrigin } from '../../src/types/types';
+import logger from '../../src/utils/logger';
+
+jest.mock('../../src/transaction/transaction.worker');
+jest.mock('../../src/utils/logger', () => ({
+  error: jest.fn(),
+  debug: jest.fn(),
+  warn: jest.fn(),
+}));
 jest.mock('../../src/utils/config', () => ({
   appConfig: {
+    ethStartingBlock: 90,
+    viaStartingBlock: 80,
+    transactionBatchSize: 10,
     ethWaitBlockConfirmations: 12,
     viaWaitBlockConfirmations: 6,
-    transactionBatchSize: 10,
-    ethBridgeInitiatedEvent: 'BridgeInitiated',
-    viaBridgeInitiatedEvent: 'BridgeInitiated',
-    ethereumBridgeAddress: '0x1234567890123456789012345678901234567890',
-    viaBridgeAddress: '0x1234567890123456789012345678901234567891',
-    ethUrl: 'http://eth',
-    viaUrl: 'http://via',
+    pendingTxTimeoutMinutes: 45,
+    shutdownTimeout: 30_000,
   },
 }));
 
-import { TransactionService } from '../../src/transaction/transaction.service';
-import { TransactionWorker } from '../../src/transaction/transaction.worker';
-import {
-  TransactionProcessor,
-  TransactionProcessorStatus,
-} from '../../src/transaction/transaction.processor';
-import { TransactionRepository } from '../../src/database/transaction.repository';
-import { DepositExecutedRepository } from '../../src/database/depositExecuted.repository';
-import { MessageWithdrawalExecutedRepository } from '../../src/database/messageWithdrawalExecuted.repository';
-import { L1MessageSentRepository } from '../../src/database/l1MessageSent.repository';
-import { L2MessageSentRepository } from '../../src/database/l2MessageSent.repository';
-import { BridgeOrigin, ContractAddresses } from '../../src/types/types';
-import { ethers } from 'ethers';
+function setup() {
+  const empty = () => jest.fn().mockResolvedValue([]);
+  const eth = { getBlockNumber: jest.fn() };
+  const via = { getBlockNumber: jest.fn().mockResolvedValue(120) };
+  const relays = {
+    getLastProcessedBlock: jest.fn().mockResolvedValue(0),
+    pendingRelays: empty(),
+    getStalePendingTransactions: empty(),
+    getFinalizedTransactionsWithoutL1BatchNumber: empty(),
+    getFinalizedTransactionsForL1BatchCheck: empty(),
+    getFinalizedTransactionsWithL1BatchNumber: empty(),
+  };
+  const vault = { getPendingTransactions: empty(), getStalePendingTransactions: empty() };
+  const l1 = { getEventsSinceBlock: empty() };
+  const l2 = { getEventsSinceBlock: empty() };
+  const service = new TransactionService(
+    eth as any,
+    via as any,
+    {} as any,
+    relays as any,
+    {} as any,
+    {} as any,
+    l1 as any,
+    l2 as any,
+    vault as any,
+    {} as any,
+    5000
+  );
+  for (const worker of jest.mocked(TransactionWorker).mock.instances) {
+    jest.mocked(worker.stop).mockResolvedValue(undefined);
+  }
+  return {
+    service,
+    workers: jest.mocked(TransactionWorker).mock,
+    eth,
+    via,
+    relays,
+    vault,
+    l1,
+    l2,
+  };
+}
 
-// Mock TransactionWorker
-jest.mock('../../src/transaction/transaction.worker');
+test('the ten workers poll the correct chains and queues without an idle Ethereum head', async () => {
+  const { service, workers, eth, via, relays, vault, l1, l2 } = setup();
+  await service.startWorkers();
+  expect(workers.calls).toHaveLength(10);
+  for (const worker of workers.instances) expect(worker.start).toHaveBeenCalledTimes(1);
+  for (const [processor, interval] of workers.calls) {
+    expect(interval).toBe(5000);
+    expect(await processor.processNextBatch()).toBe(false);
+  }
+  expect(logger.error).not.toHaveBeenCalled();
+  expect(eth.getBlockNumber).not.toHaveBeenCalled();
+  expect(via.getBlockNumber).toHaveBeenCalledTimes(1);
+  expect(l1.getEventsSinceBlock).toHaveBeenCalledWith(90, Number.MAX_SAFE_INTEGER, 10, '');
+  expect(l2.getEventsSinceBlock).toHaveBeenCalledWith(80, 114, 10, '');
+  expect(relays.pendingRelays.mock.calls).toEqual([
+    [BridgeOrigin.Ethereum, 0, 10],
+    [BridgeOrigin.Via, 0, 10],
+  ]);
+  expect(relays.getStalePendingTransactions.mock.calls).toEqual([
+    [BridgeOrigin.Ethereum, 45, 10],
+    [BridgeOrigin.Via, 45, 10],
+  ]);
+  expect(relays.getFinalizedTransactionsWithoutL1BatchNumber).toHaveBeenCalledWith(
+    BridgeOrigin.Via,
+    10
+  );
+  expect(relays.getFinalizedTransactionsForL1BatchCheck).toHaveBeenCalledWith(BridgeOrigin.Via, 10);
+  expect(relays.getFinalizedTransactionsWithL1BatchNumber).toHaveBeenCalledWith(
+    BridgeOrigin.Via,
+    10
+  );
+  expect(vault.getPendingTransactions).toHaveBeenCalledWith(10);
+  expect(vault.getStalePendingTransactions).toHaveBeenCalledWith(45, 10);
+});
 
-// Mock TransactionProcessor
-jest.mock('../../src/transaction/transaction.processor');
-
-describe('TransactionService', () => {
-  let service: TransactionService;
-  let mockProviderEth: jest.Mocked<ethers.Provider>;
-  let mockProviderVia: jest.Mocked<ethers.Provider>;
-  let mockContractAddresses: ContractAddresses;
-  let mockTransactionRepository: jest.Mocked<TransactionRepository>;
-  let mockDepositExecutedRepository: jest.Mocked<DepositExecutedRepository>;
-  let mockMessageWithdrawalExecutedRepository: jest.Mocked<MessageWithdrawalExecutedRepository>;
-  let mockL1MessageSentRepository: jest.Mocked<L1MessageSentRepository>;
-  let mockL2MessageSentRepository: jest.Mocked<L2MessageSentRepository>;
-
-  const mockTransactionWorker = TransactionWorker as jest.MockedClass<typeof TransactionWorker>;
-  const mockTransactionProcessor = TransactionProcessor as jest.MockedClass<
-    typeof TransactionProcessor
-  >;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest.resetAllMocks();
-
-    // Mock providers
-    mockProviderEth = {
-      getBlockNumber: jest.fn(),
-      getTransactionReceipt: jest.fn(),
-    } as any;
-
-    mockProviderVia = {
-      getBlockNumber: jest.fn(),
-      getTransactionReceipt: jest.fn(),
-    } as any;
-
-    // Mock contract addresses
-    mockContractAddresses = {
-      ethereumBridge: '0x1234567890123456789012345678901234567890',
-      viaBridge: '0x1234567890123456789012345678901234567891',
-      l1BridgeMessageManager: '0x1234567890123456789012345678901234567892',
-      l2BridgeMessageManager: '0x1234567890123456789012345678901234567893',
-    };
-
-    // Mock repositories
-    mockTransactionRepository = {
-      create: jest.fn(),
-      findById: jest.fn(),
-      update: jest.fn(),
-    } as any;
-
-    mockDepositExecutedRepository = {
-      create: jest.fn(),
-      findMany: jest.fn(),
-      findByNonce: jest.fn(),
-    } as any;
-
-    mockMessageWithdrawalExecutedRepository = {
-      create: jest.fn(),
-      findMany: jest.fn(),
-      findByNonce: jest.fn(),
-    } as any;
-
-    mockL1MessageSentRepository = {
-      create: jest.fn(),
-      findMany: jest.fn(),
-      getEventsSinceBlock: jest.fn(),
-    } as any;
-
-    mockL2MessageSentRepository = {
-      create: jest.fn(),
-      findMany: jest.fn(),
-      getEventsSinceBlock: jest.fn(),
-    } as any;
-
-    // Mock TransactionWorker instances
-    const mockWorkerInstance = {
-      start: jest.fn(),
-      stop: jest.fn(),
-    };
-
-    mockTransactionWorker.mockImplementation(() => mockWorkerInstance as any);
-
-    // Create service instance
-    service = new TransactionService(
-      mockProviderEth,
-      mockProviderVia,
-      mockContractAddresses,
-      mockTransactionRepository,
-      mockDepositExecutedRepository,
-      mockMessageWithdrawalExecutedRepository,
-      mockL1MessageSentRepository,
-      mockL2MessageSentRepository,
-      5000 // polling interval
-    );
-  });
-
-  describe('constructor', () => {
-    it('should create correct number of workers for each chain', () => {
-      // Should create 4 workers for Ethereum (one for each status)
-      // Should create 4 workers for Via (one for each status)
-      expect(mockTransactionWorker).toHaveBeenCalledTimes(8);
-
-      // Verify TransactionProcessor was called with correct parameters
-      expect(mockTransactionProcessor).toHaveBeenCalledTimes(8);
-    });
-
-    it('should create workers with all transaction processor statuses', () => {
-      const expectedStatuses = [
-        TransactionProcessorStatus.New,
-        TransactionProcessorStatus.SendFinalize,
-        TransactionProcessorStatus.Pending,
-        TransactionProcessorStatus.Failed,
-      ];
-
-      const calls = mockTransactionProcessor.mock.calls;
-
-      // Check Ethereum workers (first 4 calls)
-      expectedStatuses.forEach((status, index) => {
-        expect(calls[index][0].status).toBe(status);
-        expect(calls[index][0].origin).toBe(BridgeOrigin.Ethereum);
+test.each(['finishes', 'stalls'])(
+  'shutdown waits up to 30 seconds for a worker that %s',
+  async (outcome) => {
+    jest.useFakeTimers();
+    try {
+      const { service, workers } = setup();
+      service.startWorkers();
+      let finish!: () => void;
+      const inFlight = new Promise<void>((resolve) => {
+        finish = resolve;
       });
+      jest.mocked(workers.instances[0].stop).mockReturnValueOnce(inFlight);
+      const close = jest.fn();
+      void service.stopWorkers().then(close);
+      for (const worker of workers.instances) expect(worker.stop).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(close).not.toHaveBeenCalled();
+      if (outcome === 'finishes') finish();
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(close).toHaveBeenCalledTimes(outcome === 'finishes' ? 1 : 0);
+      expect(logger.warn).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      if (outcome === 'stalls') {
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 30_000 });
+      } else {
+        expect(logger.warn).not.toHaveBeenCalled();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+);
 
-      // Check Via workers (next 4 calls)
-      expectedStatuses.forEach((status, index) => {
-        expect(calls[index + 4][0].status).toBe(status);
-        expect(calls[index + 4][0].origin).toBe(BridgeOrigin.Via);
-      });
-    });
-
-    it('should pass correct providers for each origin', () => {
-      const calls = mockTransactionProcessor.mock.calls;
-
-      // Check Ethereum workers have correct providers
-      calls.slice(0, 4).forEach((call) => {
-        expect(call[0].origin).toBe(BridgeOrigin.Ethereum);
-        expect(call[0].originProvider).toBe(mockProviderEth);
-        expect(call[0].destinationProvider).toBe(mockProviderVia);
-      });
-
-      // Check Via workers have correct providers
-      calls.slice(4, 8).forEach((call) => {
-        expect(call[0].origin).toBe(BridgeOrigin.Via);
-        expect(call[0].originProvider).toBe(mockProviderVia);
-        expect(call[0].destinationProvider).toBe(mockProviderEth);
-      });
-    });
-
-    it('should pass polling interval to workers', () => {
-      expect(mockTransactionWorker).toHaveBeenCalledWith(expect.any(Object), 5000);
-    });
+test('a provider exception at the worker boundary keeps its known code and drops remote metadata', async () => {
+  const { workers, relays } = setup();
+  relays.getLastProcessedBlock.mockRejectedValueOnce(
+    Object.assign(new Error('marker'), {
+      code: 'NETWORK_ERROR',
+      response: { statusCode: 503, body: 'markerBody' },
+    })
+  );
+  expect(await workers.calls[0][0].processNextBatch()).toBe(false);
+  expect(logger.error).toHaveBeenCalledWith('Worker deferred batch', {
+    handler: 'BridgeInitiatedHandler',
+    origin: 'Ethereum',
+    code: 'NETWORK_ERROR',
+    statusCode: 503,
   });
+});
 
-  describe('startWorkers', () => {
-    it('should start all workers when called', async () => {
-      await service.startWorkers();
-      expect(service.startWorkers).toBeDefined();
-    });
-  });
+test('shutdown keeps draining the other workers after one fails to stop', async () => {
+  const { service, workers } = setup();
+  service.startWorkers();
+  let finish!: () => void;
+  jest.mocked(workers.instances[0].stop).mockRejectedValueOnce(new Error('worker failed'));
+  jest.mocked(workers.instances[1].stop).mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    })
+  );
+  const settled = jest.fn();
+  void service.stopWorkers().then(settled, settled);
+  await new Promise(setImmediate);
+  expect(settled).not.toHaveBeenCalled();
+  finish();
+  await new Promise(setImmediate);
+  expect(settled).toHaveBeenCalledWith(false);
+});
 
-  describe('stopWorkers', () => {
-    it('should stop all workers when called', async () => {
-      await service.stopWorkers();
-      expect(service.stopWorkers).toBeDefined();
-    });
-  });
+test('shutdown honours a configured deadline', async () => {
+  jest.useFakeTimers();
+  const config = jest.requireMock('../../src/utils/config').appConfig;
+  config.shutdownTimeout = 10_000;
+  try {
+    const { service, workers } = setup();
+    service.startWorkers();
+    jest.mocked(workers.instances[0].stop).mockReturnValueOnce(new Promise<void>(() => {}));
+    const settled = jest.fn();
+    void service.stopWorkers().then(settled);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(settled).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith(true);
+  } finally {
+    config.shutdownTimeout = 30_000;
+    jest.useRealTimers();
+  }
+});
 
-  describe('integration', () => {
-    it('should be able to start and stop workers in sequence', async () => {
-      await service.startWorkers();
-      await service.stopWorkers();
-      expect(service.startWorkers).toBeDefined();
-      expect(service.stopWorkers).toBeDefined();
-    });
-
-    it('should maintain worker instances after creation', () => {
-      // Workers should be stored in the service instance
-      expect(service['transactionWorkersEth']).toHaveLength(4);
-      expect(service['transactionWorkersVia']).toHaveLength(4);
-    });
-  });
+test('a worker failure is reported even when a peer outlasts the deadline', async () => {
+  jest.useFakeTimers();
+  try {
+    const { service, workers } = setup();
+    service.startWorkers();
+    jest.mocked(workers.instances[0].stop).mockRejectedValueOnce(new Error('worker failed'));
+    jest.mocked(workers.instances[1].stop).mockReturnValueOnce(new Promise<void>(() => {}));
+    const settled = jest.fn();
+    void service.stopWorkers().then(settled);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(settled).toHaveBeenCalledWith(false);
+  } finally {
+    jest.useRealTimers();
+  }
 });

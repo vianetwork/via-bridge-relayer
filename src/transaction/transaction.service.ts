@@ -1,96 +1,98 @@
 import { ethers } from 'ethers';
 import * as viaEthers from 'via-ethers';
 import { TransactionWorker } from './transaction.worker';
-import { TransactionProcessor, TransactionProcessorStatus } from './transaction.processor';
+import { TransactionProcessor } from './transaction.processor';
 import { TransactionRepository } from '../database/transaction.repository';
 import { DepositExecutedRepository } from '../database/depositExecuted.repository';
-import { L2MessageSentRepository } from '../database/l2MessageSent.repository';
 import { VaultControllerTransactionRepository } from '../database/vaultControllerTransaction.repository';
-import {
-  IL1MessageSentRepository,
-  IMessageWithdrawalExecutedRepository,
-  IWithdrawalStateUpdatedRepository,
-} from '../database/interfaces';
+import { MessageSentSource, WithdrawalSource, WithdrawalStateSource } from '../database/interfaces';
 import { ContractAddresses, BridgeOrigin } from '../types/types';
+import { appConfig } from '../utils/config';
+import logger from '../utils/logger';
+import { BridgeInitiatedHandler } from './handlers/initiate/bridgeInitiatedHandler';
+import { BridgeFinalizeHandler } from './handlers/finalize/bridgeFinalizeHandler';
+import { L1BatchNumberHandler } from './handlers/finalize/l1BatchNumberHandler';
+import { L1BatchFinalizedHandler } from './handlers/finalize/l1BatchFinalizedHandler';
+import { VaultControllerUpdateHandler } from './handlers/finalize/vaultControllerUpdateHandler';
+import { WithdrawalStateUpdatedHandler } from './handlers/finalize/withdrawalStateUpdatedHandler';
+import { StalePendingTransactionHandler } from './handlers/stale/stalePendingTransactionHandler';
 
 export class TransactionService {
-  private readonly transactionWorkersEth: TransactionWorker[] = [];
-  private readonly transactionWorkersVia: TransactionWorker[] = [];
+  private readonly workers: TransactionWorker[];
 
   constructor(
-    private readonly providerEth: ethers.Provider,
-    private readonly providerVia: viaEthers.Provider,
-    private readonly contractAddresses: ContractAddresses,
-    private readonly transactionRepository: TransactionRepository,
-    private readonly depositExecutedRepository: DepositExecutedRepository,
-    private readonly messageWithdrawalExecutedRepository: IMessageWithdrawalExecutedRepository,
-    private readonly l1MessageSentRepository: IL1MessageSentRepository,
-    private readonly l2MessageSentRepository: L2MessageSentRepository,
-    private readonly vaultControllerTransactionRepository: VaultControllerTransactionRepository,
-    private readonly withdrawalStateUpdatedRepository: IWithdrawalStateUpdatedRepository,
-    private readonly pollingInterval: number
+    providerEth: ethers.Provider,
+    providerVia: viaEthers.Provider,
+    contractAddresses: ContractAddresses,
+    transactionRepository: TransactionRepository,
+    depositExecutedRepository: DepositExecutedRepository,
+    messageWithdrawalExecutedRepository: WithdrawalSource,
+    l1MessageSentRepository: MessageSentSource,
+    l2MessageSentRepository: MessageSentSource,
+    vaultControllerTransactionRepository: VaultControllerTransactionRepository,
+    withdrawalStateUpdatedRepository: WithdrawalStateSource,
+    pollingInterval: number
   ) {
-    this.transactionWorkersEth = [
-      TransactionProcessorStatus.New,
-      TransactionProcessorStatus.Pending,
-      TransactionProcessorStatus.CheckStalePending,
-    ].map(
-      (status) =>
-        new TransactionWorker(
-          new TransactionProcessor({
-            status,
-            transactionRepository: this.transactionRepository,
-            depositExecutedRepository: this.depositExecutedRepository,
-            messageWithdrawalExecutedRepository: this.messageWithdrawalExecutedRepository,
-            l1MessageSentRepository: this.l1MessageSentRepository,
-            l2MessageSentRepository: this.l2MessageSentRepository,
-            vaultControllerTransactionRepository: this.vaultControllerTransactionRepository,
-            withdrawalStateUpdatedRepository: this.withdrawalStateUpdatedRepository,
-            contractAddresses: this.contractAddresses,
-            origin: BridgeOrigin.Ethereum,
-            originProvider: this.providerEth,
-            destinationProvider: this.providerVia,
-          }),
-          this.pollingInterval
-        )
-    );
-    this.transactionWorkersVia = [
-      TransactionProcessorStatus.New,
-      TransactionProcessorStatus.Pending,
-      TransactionProcessorStatus.FetchL1BatchNumber,
-      TransactionProcessorStatus.CheckL1BatchFinalized,
-      TransactionProcessorStatus.UpdateVaultController,
-      TransactionProcessorStatus.CheckWithdrawalStateUpdated,
-      TransactionProcessorStatus.CheckStalePending,
-    ].map(
-      (status) =>
-        new TransactionWorker(
-          new TransactionProcessor({
-            status,
-            transactionRepository: this.transactionRepository,
-            depositExecutedRepository: this.depositExecutedRepository,
-            messageWithdrawalExecutedRepository: this.messageWithdrawalExecutedRepository,
-            l1MessageSentRepository: this.l1MessageSentRepository,
-            l2MessageSentRepository: this.l2MessageSentRepository,
-            vaultControllerTransactionRepository: this.vaultControllerTransactionRepository,
-            withdrawalStateUpdatedRepository: this.withdrawalStateUpdatedRepository,
-            contractAddresses: this.contractAddresses,
-            origin: BridgeOrigin.Via,
-            originProvider: this.providerVia,
-            destinationProvider: this.providerEth,
-          }),
-          this.pollingInterval
-        )
-    );
+    const workersFor = (origin: BridgeOrigin) => {
+      const ethereum = origin === BridgeOrigin.Ethereum;
+      const handlers = [
+        BridgeInitiatedHandler,
+        BridgeFinalizeHandler,
+        ...(ethereum
+          ? []
+          : [
+              L1BatchNumberHandler,
+              L1BatchFinalizedHandler,
+              VaultControllerUpdateHandler,
+              WithdrawalStateUpdatedHandler,
+            ]),
+        StalePendingTransactionHandler,
+      ];
+      return handlers.map((Handler) => {
+        const handler = new Handler(
+          transactionRepository,
+          depositExecutedRepository,
+          messageWithdrawalExecutedRepository,
+          l1MessageSentRepository,
+          l2MessageSentRepository,
+          vaultControllerTransactionRepository,
+          withdrawalStateUpdatedRepository,
+          contractAddresses,
+          origin,
+          ethereum ? providerEth : providerVia,
+          ethereum ? providerVia : providerEth
+        );
+        return new TransactionWorker(new TransactionProcessor(handler, origin), pollingInterval);
+      });
+    };
+    this.workers = [...workersFor(BridgeOrigin.Ethereum), ...workersFor(BridgeOrigin.Via)];
   }
 
-  public async startWorkers(): Promise<void> {
-    this.transactionWorkersEth.map((transactionWorker) => transactionWorker.start());
-    this.transactionWorkersVia.map((transactionWorker) => transactionWorker.start());
+  startWorkers(): void {
+    for (const worker of this.workers) void worker.start();
   }
 
-  public async stopWorkers(): Promise<void> {
-    this.transactionWorkersEth.map((transactionWorker) => transactionWorker.stop());
-    this.transactionWorkersVia.map((transactionWorker) => transactionWorker.stop());
+  /** Resolves false when a worker failed, so the process can exit nonzero after cleanup. */
+  async stopWorkers(): Promise<boolean> {
+    const timeoutMs = appConfig.shutdownTimeout;
+    let failed = 0;
+    // Count each failure as it settles: a slow peer must not hide it behind the deadline.
+    const drained = Promise.all(
+      this.workers.map((worker) =>
+        worker.stop().catch(() => {
+          failed++;
+        })
+      )
+    );
+    let timer: NodeJS.Timeout;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn('Worker shutdown timed out, continuing database cleanup', { timeoutMs });
+        resolve();
+      }, timeoutMs);
+    });
+    await Promise.race([drained, deadline]).finally(() => clearTimeout(timer));
+    if (failed) logger.error('Workers failed before shutdown', { failed });
+    return !failed;
   }
 }

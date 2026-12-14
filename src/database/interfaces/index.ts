@@ -1,12 +1,13 @@
-export {
-  IMessageSentRepository,
-  IL1MessageSentRepository,
-  IL2MessageSentRepository,
-} from './messageSentRepository.interface';
+import type { MessageSentRepository } from '../messageSent.repository';
+import type { MessageWithdrawalExecutedRepository } from '../messageWithdrawalExecuted.repository';
+import type { VaultControllerTransactionRepository } from '../vaultControllerTransaction.repository';
 
-export {
-  IMessageWithdrawalExecutedRepository,
-  IDepositExecutedRepository,
-} from './executedEventRepository.interface';
-
-export { IWithdrawalStateUpdatedRepository } from './withdrawalStateUpdatedRepository.interface';
+export type MessageSentSource = Pick<MessageSentRepository, 'getEventsSinceBlock'>;
+export type WithdrawalSource = Pick<
+  MessageWithdrawalExecutedRepository,
+  'getEventsByTransactionHashes'
+>;
+export type WithdrawalStateSource = Pick<
+  VaultControllerTransactionRepository,
+  'getWithdrawalStateUpdatedEvents'
+>;

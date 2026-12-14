@@ -5,7 +5,6 @@ import {
 import { RelayerBaseRepository } from './base.repository';
 import { graphDataSource } from './typeorm.config';
 import { appConfig } from '../utils/config';
-import { IWithdrawalStateUpdatedRepository } from './interfaces';
 
 export interface WithdrawalStateUpdatedEvent {
   id: string;
@@ -17,10 +16,7 @@ export interface WithdrawalStateUpdatedEvent {
   transactionHash: string;
 }
 
-export class VaultControllerTransactionRepository
-  extends RelayerBaseRepository<VaultControllerTransaction>
-  implements IWithdrawalStateUpdatedRepository
-{
+export class VaultControllerTransactionRepository extends RelayerBaseRepository<VaultControllerTransaction> {
   constructor() {
     super(VaultControllerTransaction);
   }
@@ -117,10 +113,17 @@ export class VaultControllerTransactionRepository
     `;
 
     // Use graph DataSource for this query since it accesses subgraph data
-    const rawResults = await graphDataSource.query(query, [l1BatchNumbers, maxBlockNumber, limit]);
+    type Row = Record<Exclude<keyof WithdrawalStateUpdatedEvent, 'transactionHash'>, string> & {
+      transactionHash: Buffer | string;
+    };
+    const rawResults = await graphDataSource.query<Row[]>(query, [
+      l1BatchNumbers,
+      maxBlockNumber,
+      limit,
+    ]);
 
     // Transform the raw results to match the interface
-    return rawResults.map((row: any) => ({
+    return rawResults.map((row) => ({
       id: row.id,
       l1Batch: Number(row.l1Batch),
       exchangeRate: row.exchangeRate.toString(),
@@ -128,10 +131,10 @@ export class VaultControllerTransactionRepository
       blockNumber: Number(row.blockNumber),
       blockTimestamp: Number(row.blockTimestamp),
       transactionHash:
-        row.transactionHash instanceof Buffer
-          ? '0x' + row.transactionHash.toString('hex')
-          : row.transactionHash,
-    })) as WithdrawalStateUpdatedEvent[];
+        typeof row.transactionHash === 'string'
+          ? row.transactionHash
+          : '0x' + row.transactionHash.toString('hex'),
+    }));
   }
 
   /**
