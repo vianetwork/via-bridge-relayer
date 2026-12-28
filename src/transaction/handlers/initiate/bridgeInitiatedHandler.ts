@@ -11,45 +11,50 @@ export class BridgeInitiatedHandler extends GlobalHandler {
     );
     const lastProcessedBlock = Math.max(lastProcessedBlockFromDb, this.startingBlock);
 
-    const limit = this.transactionBatchSize;
-
-    if (this.origin === BridgeOrigin.Via) {
-      const safeBlock = await this.getLastConfirmedBlockNumber(
-        this.originProvider,
-        this.originBlockConfirmations
-      );
-      const events = await this.l2MessageSentRepository.getEventsSinceBlock(
-        lastProcessedBlock,
-        safeBlock,
-        limit
-      );
-      return this.processNewBridgeInitiatedEvents(events);
+    // Without a new message, an idle Ethereum bridge makes no RPC call.
+    if (
+      this.origin === BridgeOrigin.Ethereum &&
+      (await this.getNewEvents(lastProcessedBlock, Number.MAX_SAFE_INTEGER)).length === 0
+    ) {
+      return false;
     }
 
-    // The inclusive cursor can return known hashes even when the bridge is idle.
-    const probe = await this.l1MessageSentRepository.getEventsSinceBlock(
-      lastProcessedBlock,
-      Number.MAX_SAFE_INTEGER,
-      limit
+    const safeBlock = await this.getLastConfirmedBlockNumber(
+      this.originProvider,
+      this.originBlockConfirmations
     );
-    for (const event of probe) {
-      if (
-        await this.transactionRepository.findByBridgeInitiatedTransactionHash(event.transactionHash)
-      )
-        continue;
+    return this.processNewBridgeInitiatedEvents(
+      await this.getNewEvents(lastProcessedBlock, safeBlock)
+    );
+  }
 
-      const safeBlock = await this.getLastConfirmedBlockNumber(
-        this.originProvider,
-        this.originBlockConfirmations
+  /**
+   * The cursor is inclusive, so a query starts with messages that are already known.
+   * A page that holds nothing else must not end the search, or later messages are never found.
+   */
+  private async getNewEvents(
+    fromBlock: number,
+    toBlock: number
+  ): Promise<Array<L1MessageSent | L2MessageSent>> {
+    const repository =
+      this.origin === BridgeOrigin.Ethereum
+        ? this.l1MessageSentRepository
+        : this.l2MessageSentRepository;
+
+    let afterId = '';
+    for (;;) {
+      const events = await repository.getEventsSinceBlock(
+        fromBlock,
+        toBlock,
+        this.transactionBatchSize,
+        afterId
       );
-      const confirmed = await this.l1MessageSentRepository.getEventsSinceBlock(
-        lastProcessedBlock,
-        safeBlock,
-        limit
-      );
-      return this.processNewBridgeInitiatedEvents(confirmed);
+      const rows = await this.transactionRepository.findByPayloads(events.map((e) => e.payload));
+      const known = new Set(rows.map((row) => row.payload));
+      const newEvents = events.filter((event) => !known.has(event.payload));
+      if (newEvents.length > 0 || events.length < this.transactionBatchSize) return newEvents;
+      ({ blockNumber: fromBlock, id: afterId } = events[events.length - 1]);
     }
-    return false;
   }
 
   private async processNewBridgeInitiatedEvents(
@@ -61,14 +66,6 @@ export class BridgeInitiatedHandler extends GlobalHandler {
         const transactionHash = event.transactionHash;
 
         logger.debug('Processing event', { eventId: event.id, transactionHash });
-
-        const txExists =
-          await this.transactionRepository.findByBridgeInitiatedTransactionHash(transactionHash);
-
-        if (txExists) {
-          logger.debug('Transaction already exists, skipping:', { transactionHash });
-          continue;
-        }
 
         const payload = event.payload;
 

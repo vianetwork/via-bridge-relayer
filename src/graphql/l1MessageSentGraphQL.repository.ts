@@ -33,7 +33,8 @@ export class L1MessageSentGraphQLRepository implements IL1MessageSentRepository 
   async getEventsSinceBlock(
     lastBlock: number,
     safeBlock: number,
-    limit: number = 100
+    limit: number = 100,
+    afterId: string = ''
   ): Promise<L1MessageSent[]> {
     if (!this.connected) {
       throw new Error('GraphQL repository not connected');
@@ -43,6 +44,7 @@ export class L1MessageSentGraphQLRepository implements IL1MessageSentRepository 
       lastBlock: lastBlock.toString(),
       safeBlock: safeBlock.toString(),
       limit,
+      afterId,
     });
 
     return response.messageSents.map((event) => this.transformToEntity(event));
