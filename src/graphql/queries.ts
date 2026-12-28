@@ -3,9 +3,14 @@
  */
 
 export const MESSAGE_SENT_QUERY = `
-  query MessageSents($lastBlock: BigInt!, $safeBlock: BigInt!, $limit: Int!) {
+  query MessageSents($lastBlock: BigInt!, $afterId: ID!, $safeBlock: BigInt!, $limit: Int!) {
     messageSents(
-      where: { blockNumber_gte: $lastBlock, blockNumber_lte: $safeBlock }
+      where: {
+        and: [
+          { blockNumber_lte: $safeBlock }
+          { or: [{ blockNumber_gt: $lastBlock }, { blockNumber: $lastBlock, id_gt: $afterId }] }
+        ]
+      }
       orderBy: blockNumber
       orderDirection: asc
       first: $limit

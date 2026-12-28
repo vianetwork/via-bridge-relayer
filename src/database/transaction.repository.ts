@@ -1,3 +1,4 @@
+import { In } from 'typeorm';
 import { Transaction, TransactionStatus } from '../entities/transactions.entity';
 import { BridgeOrigin } from '../types/types';
 import { RelayerBaseRepository } from './base.repository';
@@ -90,13 +91,9 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .getMany();
   }
 
-  async findByBridgeInitiatedTransactionHash(
-    bridgeInitiatedTransactionHash: string
-  ): Promise<Transaction | null> {
-    const transactions = await this.findMany({
-      bridgeInitiatedTransactionHash,
-    });
-    return transactions.length > 0 ? transactions[0] : null;
+  /** The payload holds the vault and its counter, so the bridge contract also treats it as the identity of a message. */
+  async findByPayloads(payloads: string[]): Promise<Transaction[]> {
+    return await this.getRepository().findBy({ payload: In(payloads) });
   }
 
   async findBySubgraphId(subgraphId: string): Promise<Transaction | null> {
