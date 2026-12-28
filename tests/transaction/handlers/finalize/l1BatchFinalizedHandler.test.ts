@@ -22,6 +22,7 @@ const row = {
   bridgeInitiatedTransactionHash: '0x01',
   payload: '0xab',
   l1BatchNumber: 5,
+  originBlockNumber: 40,
 };
 
 function setup(
@@ -59,6 +60,7 @@ function setup(
 test('a withdrawal that is still in its final batch becomes payable', async () => {
   const { handler, transactions } = setup({
     status: 1,
+    blockNumber: 40,
     l1BatchNumber: 5,
     logs: [log('0xcd'), log('0xab')],
   });
@@ -72,12 +74,19 @@ test('a withdrawal that is still in its final batch becomes payable', async () =
 
 test.each([
   ['was removed', null],
-  ['failed when it ran again', { status: 0, l1BatchNumber: 5, logs: [] }],
-  ['moved to another batch', { status: 1, l1BatchNumber: 6, logs: [log('0xab')] }],
-  ['now sends another message', { status: 1, l1BatchNumber: 5, logs: [log('0xcd')] }],
+  ['failed when it ran again', { status: 0, blockNumber: 40, l1BatchNumber: 5, logs: [] }],
+  ['moved to another batch', { status: 1, blockNumber: 40, l1BatchNumber: 6, logs: [log('0xab')] }],
+  [
+    'moved to a block that the index does not show yet',
+    { status: 1, blockNumber: 38, l1BatchNumber: 5, logs: [log('0xab')] },
+  ],
+  [
+    'now sends another message',
+    { status: 1, blockNumber: 40, l1BatchNumber: 5, logs: [log('0xcd')] },
+  ],
   [
     'is only copied by another contract',
-    { status: 1, l1BatchNumber: 5, logs: [log('0xab', '0x01')] },
+    { status: 1, blockNumber: 40, l1BatchNumber: 5, logs: [log('0xab', '0x01')] },
   ],
   [
     'is now only received',
@@ -93,7 +102,7 @@ test.each([
 
 test('nothing changes before the batch is final', async () => {
   const { handler, transactions } = setup(
-    { status: 1, l1BatchNumber: 5, logs: [log('0xab')] },
+    { status: 1, blockNumber: 40, l1BatchNumber: 5, logs: [log('0xab')] },
     null
   );
   expect(await handler.handle()).toBe(false);
@@ -103,7 +112,7 @@ test('nothing changes before the batch is final', async () => {
 
 test('an old row without a payload does not hold up its batch', async () => {
   const old = { ...row, id: 8, payload: null };
-  const receipt = { status: 1, l1BatchNumber: 5, logs: [log('0xab')] };
+  const receipt = { status: 1, blockNumber: 40, l1BatchNumber: 5, logs: [log('0xab')] };
   const { handler, transactions } = setup(receipt, undefined, [old, row]);
   expect(await handler.handle()).toBe(true);
   expect(transactions.updateStatusBatch).toHaveBeenCalledWith(
@@ -113,7 +122,7 @@ test('an old row without a payload does not hold up its batch', async () => {
 });
 
 test('an old row without a payload is not payable when its transaction sends nothing', async () => {
-  const receipt = { status: 1, l1BatchNumber: 5, logs: [log('0xab', '0x01')] };
+  const receipt = { status: 1, blockNumber: 40, l1BatchNumber: 5, logs: [log('0xab', '0x01')] };
   const { handler, transactions } = setup(receipt, undefined, [{ ...row, payload: null }]);
   expect(await handler.handle()).toBe(false);
   expect(transactions.updateStatusBatch).not.toHaveBeenCalled();

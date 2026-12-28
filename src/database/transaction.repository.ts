@@ -97,15 +97,32 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     return transactions.length > 0 ? transactions[0] : null;
   }
 
+  /** Via can roll back blocks whose batch is not final, so there only rows with a final batch count. */
   async getLastProcessedBlock(origin: BridgeOrigin): Promise<number> {
     const repository = this.getRepository();
-    const result = await repository
+    const query = repository
       .createQueryBuilder('transaction')
       .select('MAX(transaction.originBlockNumber)', 'maxBlock')
-      .where('transaction.origin = :origin', { origin })
-      .getRawOne();
+      .where('transaction.origin = :origin', { origin });
+    if (origin === BridgeOrigin.Via) {
+      query.andWhere('transaction.status IN (:...statuses)', {
+        statuses: [TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated],
+      });
+    }
+    const result = await query.getRawOne();
 
     return result && result.maxBlock ? Number(result.maxBlock) : 0;
+  }
+
+  async updateOrigin(
+    transactionId: number,
+    event: { id: string; transactionHash: string; blockNumber: number }
+  ): Promise<void> {
+    await this.update(transactionId, {
+      bridgeInitiatedTransactionHash: event.transactionHash,
+      originBlockNumber: event.blockNumber,
+      subgraphId: event.id,
+    });
   }
 
   async getTransactionByFinalizedHash(

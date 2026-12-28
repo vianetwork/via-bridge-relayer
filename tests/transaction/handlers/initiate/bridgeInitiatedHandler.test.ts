@@ -41,6 +41,7 @@ function setup(origin = BridgeOrigin.Ethereum) {
   const transactions = {
     getLastProcessedBlock: jest.fn().mockResolvedValue(100),
     findByPayloads: jest.fn().mockResolvedValue([]),
+    updateOrigin: jest.fn(),
     create: jest.fn(),
   };
   const l1 = { getEventsSinceBlock: jest.fn().mockResolvedValue([]) };
@@ -238,7 +239,12 @@ test('sends nothing while the delivery check fails', async () => {
 
 // Answers like the database: known messages are the ones with a saved row.
 function store(transactions: any, saved: string[] = []) {
-  const rows = saved.map((payload) => ({ payload }));
+  const rows = saved.map((payload) => ({
+    id: 1,
+    payload,
+    bridgeInitiatedTransactionHash: event.transactionHash,
+    originBlockNumber: event.blockNumber,
+  }));
   transactions.findByPayloads.mockImplementation(async (payloads: string[]) =>
     rows.filter(({ payload }) => payloads.includes(payload))
   );
@@ -283,5 +289,38 @@ describe.each([BridgeOrigin.Ethereum, BridgeOrigin.Via])('origin %s', (origin) =
     expect(transactions.create.mock.calls.map(([row]) => row.payload)).toEqual(
       events.map(({ payload }) => payload)
     );
+  });
+});
+
+describe('a known message from another transaction or block', () => {
+  const moved = { ...event, id: 'b', transactionHash: '0x09', blockNumber: 158 };
+
+  test('updates its row on Via and is not sent again', async () => {
+    const { handler, l2, transactions, broadcastTransaction } = setup(BridgeOrigin.Via);
+    store(transactions, [event.payload]);
+    l2.getEventsSinceBlock.mockResolvedValue([moved]);
+    expect(await handler.handle()).toBe(false);
+    expect(transactions.updateOrigin).toHaveBeenCalledWith(1, moved);
+    expect(broadcastTransaction).not.toHaveBeenCalled();
+  });
+
+  test('changes nothing on Ethereum, where the first search includes unconfirmed blocks', async () => {
+    const { handler, l1, transactions } = setup(BridgeOrigin.Ethereum);
+    store(transactions, [event.payload]);
+    l1.getEventsSinceBlock.mockResolvedValue([moved]);
+    expect(await handler.handle()).toBe(false);
+    expect(transactions.updateOrigin).not.toHaveBeenCalled();
+  });
+
+  test('waits until an earlier new message is saved', async () => {
+    const { handler, l2, transactions, getMessageInfo } = setup(BridgeOrigin.Via);
+    store(transactions, [event.payload]);
+    l2.getEventsSinceBlock.mockResolvedValue([{ ...event, payload: wrapped('0xcd') }, moved]);
+    getMessageInfo.mockRejectedValueOnce(new Error('offline'));
+    await handler.handle();
+    expect(transactions.updateOrigin).not.toHaveBeenCalled();
+    await handler.handle();
+    await handler.handle();
+    expect(transactions.updateOrigin).toHaveBeenCalledWith(1, moved);
   });
 });

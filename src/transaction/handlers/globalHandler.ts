@@ -156,6 +156,10 @@ export abstract class GlobalHandler implements Handler {
     transaction: Transaction
   ): boolean {
     if (receipt.status !== 1) return false;
+    // A final row is the cursor for new messages. After a rollback it must wait until the index shows its new block.
+    if (transaction.originBlockNumber && transaction.originBlockNumber !== receipt.blockNumber) {
+      return false;
+    }
 
     const bridge = this.contractAddresses.viaBridge.toLowerCase();
     const topic = ethers.id('MessageSent(bytes)');
