@@ -47,7 +47,7 @@ export class L1BatchNumberHandler extends GlobalHandler {
           transaction.bridgeInitiatedTransactionHash
         )) as viaEthers.types.TransactionReceipt | null;
 
-        if (l2Receipt?.l1BatchNumber) {
+        if (l2Receipt?.l1BatchNumber && this.hasMessage(l2Receipt, transaction)) {
           await this.transactionRepository.updateL1BatchNumber(
             transaction.id,
             l2Receipt.l1BatchNumber
@@ -65,6 +65,8 @@ export class L1BatchNumberHandler extends GlobalHandler {
             id: transaction.id,
             bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
           });
+          // Saving moves the row to the end, or ten withdrawals that a rollback removed would hide all later ones.
+          await this.transactionRepository.updateL1BatchNumber(transaction.id, null);
         }
       } catch (error) {
         logger.error('Error fetching l1BatchNumber for transaction', {

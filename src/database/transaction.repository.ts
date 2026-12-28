@@ -199,7 +199,7 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .where('transaction.status = :status', { status: TransactionStatus.Finalized })
       .andWhere('transaction.origin = :origin', { origin })
       .andWhere('transaction.l1BatchNumber IS NULL')
-      .orderBy('transaction.createdAt', 'ASC');
+      .orderBy('transaction.updatedAt', 'ASC');
 
     if (limit) {
       queryBuilder.limit(limit);
@@ -208,8 +208,8 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     return await queryBuilder.getMany();
   }
 
-  async updateL1BatchNumber(transactionId: number, l1BatchNumber: number): Promise<void> {
-    await this.update(transactionId, { l1BatchNumber });
+  async updateL1BatchNumber(transactionId: number, l1BatchNumber: number | null): Promise<void> {
+    await this.update(transactionId, { l1BatchNumber } as any);
   }
 
   async getFinalizedTransactionsWithL1BatchNumber(
@@ -250,22 +250,6 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
     }
 
     return await queryBuilder.getMany();
-  }
-
-  async updateStatusByL1BatchNumber(
-    l1BatchNumber: number,
-    origin: BridgeOrigin,
-    status: TransactionStatus
-  ): Promise<void> {
-    const repository = this.getRepository();
-    await repository
-      .createQueryBuilder()
-      .update(Transaction)
-      .set({ status })
-      .where('l1BatchNumber = :l1BatchNumber', { l1BatchNumber })
-      .andWhere('origin = :origin', { origin })
-      .andWhere('status = :currentStatus', { currentStatus: TransactionStatus.Finalized })
-      .execute();
   }
 
   async updateStatusBatch(transactionIds: number[], status: TransactionStatus): Promise<void> {
