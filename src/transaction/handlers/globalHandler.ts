@@ -8,6 +8,7 @@ import {
   IMessageWithdrawalExecutedRepository,
   IWithdrawalStateUpdatedRepository,
 } from '../../database/interfaces';
+import { Transaction } from '../../entities/transactions.entity';
 import { ContractAddresses, BridgeOrigin } from '../../types/types';
 import { ethers, AbiCoder } from 'ethers';
 import * as viaEthers from 'via-ethers';
@@ -143,6 +144,30 @@ export abstract class GlobalHandler implements Handler {
     } else {
       return new ethers.Contract(address, abi, this.l1Provider);
     }
+  }
+
+  /**
+   * Checks that a Via transaction still sends the withdrawal message of its row.
+   * After a rollback, the same transaction can fail or send a different message.
+   * Rows from old relayer versions can lack the payload. For them, any message of the transaction counts.
+   */
+  protected hasMessage(
+    receipt: viaEthers.types.TransactionReceipt,
+    transaction: Transaction
+  ): boolean {
+    if (receipt.status !== 1) return false;
+
+    const bridge = this.contractAddresses.viaBridge.toLowerCase();
+    const topic = ethers.id('MessageSent(bytes)');
+    const data =
+      transaction.payload &&
+      ethers.AbiCoder.defaultAbiCoder().encode(['bytes'], [transaction.payload]);
+    return receipt.logs.some(
+      (log) =>
+        log.address.toLowerCase() === bridge &&
+        log.topics[0] === topic &&
+        (!data || log.data === data)
+    );
   }
 
   /**

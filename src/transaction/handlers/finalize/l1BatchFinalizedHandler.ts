@@ -37,7 +37,8 @@ const ZERO_HASH = '0x00000000000000000000000000000000000000000000000000000000000
  * 1. Gets finalized Via transactions that have l1BatchNumber set
  * 2. For each unique l1BatchNumber, calls zks_getL1BatchDetails on L2
  * 3. Checks the executeTxHash field to determine if the batch has been executed on L1
- * 4. Updates transactions to L1BatchFinalized status when the batch is finalized
+ * 4. Checks that the batch still holds the withdrawal
+ * 5. Updates transactions to L1BatchFinalized status when the batch is finalized
  *
  * The executeTxHash field semantics:
  * - null or 0x0000...0000 (zero hash): Batch NOT finalized on L1, skip
@@ -108,17 +109,33 @@ export class L1BatchFinalizedHandler extends GlobalHandler {
         const isFinalized = await this.checkL1BatchFinalized(l1BatchNumber);
 
         if (isFinalized) {
-          // Update all transactions with this batch number to L1BatchFinalized status
-          await this.transactionRepository.updateStatusByL1BatchNumber(
-            l1BatchNumber,
-            this.origin,
+          // A rollback of Via can remove a withdrawal and give its batch number to other blocks.
+          const confirmedIds: number[] = [];
+          for (const transaction of transactions) {
+            const receipt = await this.l2Provider.getTransactionReceipt(
+              transaction.bridgeInitiatedTransactionHash
+            );
+            if (receipt?.l1BatchNumber === l1BatchNumber && this.hasMessage(receipt, transaction)) {
+              confirmedIds.push(transaction.id);
+              continue;
+            }
+            logger.warn('Withdrawal is no longer in its L1 batch - looking up the batch again', {
+              id: transaction.id,
+              bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
+              l1BatchNumber,
+            });
+            await this.transactionRepository.updateL1BatchNumber(transaction.id, null);
+          }
+          if (confirmedIds.length === 0) continue;
+
+          await this.transactionRepository.updateStatusBatch(
+            confirmedIds,
             TransactionStatus.L1BatchFinalized
           );
 
           logger.info('L1 batch finalized - updated transactions', {
             l1BatchNumber,
-            transactionCount: transactions.length,
-            transactionIds: transactions.map((tx) => tx.id),
+            transactionIds: confirmedIds,
           });
 
           hasProcessedItems = true;
