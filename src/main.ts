@@ -59,7 +59,8 @@ async function main() {
     });
 
     // Via Provider - use viaEthers.Provider for proper L2 transaction support
-    viaProvider = new viaEthers.Provider(appConfig.viaUrl);
+    // Without the cache option, two payments within 250 ms get the same nonce.
+    viaProvider = new viaEthers.Provider(appConfig.viaUrl, undefined, { cacheTimeout: -1 });
 
     log.info('🔍 Testing provider connectivity...');
 

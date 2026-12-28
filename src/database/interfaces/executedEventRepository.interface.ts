@@ -1,6 +1,14 @@
 import { DepositExecuted } from '../../entities/depositExecuted.entity';
 import { MessageWithdrawalExecuted } from '../../entities/messageWithdrawalExecuted.entity';
 
+/** The fields that make a bridge message unique */
+export interface BridgeMessage {
+  nonce: bigint;
+  vault: string;
+  receiver: string;
+  shares: bigint;
+}
+
 /**
  * Interface for message withdrawal executed event repository.
  * Implemented by both TypeORM (MessageWithdrawalExecutedRepository)
@@ -22,11 +30,8 @@ export interface IMessageWithdrawalExecutedRepository {
    */
   isDbConnected(): boolean;
 
-  /**
-   * Find a message withdrawal executed event by vault nonce
-   * @param vaultNonce - The vault nonce to search for
-   */
-  findByNonce(vaultNonce: number): Promise<MessageWithdrawalExecuted | null>;
+  /** Find the event of the delivery of one message */
+  findByMessage(message: BridgeMessage): Promise<MessageWithdrawalExecuted | null>;
 
   /**
    * Get message withdrawal executed events within a block range
@@ -67,11 +72,8 @@ export interface IDepositExecutedRepository {
    */
   isDbConnected(): boolean;
 
-  /**
-   * Find a deposit executed event by nonce
-   * @param nonce - The nonce to search for
-   */
-  findByNonce(nonce: number): Promise<DepositExecuted | null>;
+  /** Find the event of the delivery of one message */
+  findByMessage(message: BridgeMessage): Promise<DepositExecuted | null>;
 
   /**
    * Get deposit executed events within a block range

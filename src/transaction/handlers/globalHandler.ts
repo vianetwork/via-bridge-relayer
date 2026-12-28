@@ -171,6 +171,49 @@ export abstract class GlobalHandler implements Handler {
   }
 
   /**
+   * Finds the transaction that delivered a message, whatever hash the relayer saved for it.
+   * Returns null when no transaction did, and the zero hash when the index does not have it yet.
+   */
+  protected async findDelivery(payload: string): Promise<string | null> {
+    const abi = ethers.AbiCoder.defaultAbiCoder();
+    // The bridge contract adds the sender around the message. The message manager only knows the inner bytes.
+    const [, message] = abi.decode(['address', 'bytes'], payload);
+    const manager = this.getDestinationMessageManagerContract();
+    const [delivered] = await manager.getMessageInfo(ethers.keccak256(message));
+    if (!delivered) return null;
+
+    const [nonce, , vault, receiver, shares] = abi.decode(
+      ['uint256', 'uint8', 'address', 'address', 'uint256'],
+      message
+    );
+    const repository =
+      this.origin === BridgeOrigin.Ethereum
+        ? this.depositExecutedRepository
+        : this.messageWithdrawalExecutedRepository;
+    const event = await repository.findByMessage({ nonce, vault, receiver, shares });
+    return event?.transactionHash ?? ethers.ZeroHash;
+  }
+
+  /**
+   * Signs the delivery of a message, saves its hash and sends it.
+   * Fails before saving if the destination would reject the message, for example as a duplicate.
+   */
+  protected async deliver(
+    payload: string,
+    saveHash: (hash: string) => Promise<unknown>
+  ): Promise<string> {
+    const { to, data } =
+      await this.getDestinationBridgeContract().receiveMessage.populateTransaction(payload);
+    const wallet = this.getDestinationWallet();
+    return wallet.submissions.runExclusive(async () => {
+      const { signed, hash } = await wallet.signRelay({ to, data });
+      await saveHash(hash);
+      await this.destinationProvider.broadcastTransaction(signed);
+      return hash;
+    });
+  }
+
+  /**
    * Get L2 transaction overrides with fixed gas parameters
    */
   protected getL2TransactionOverrides(): {

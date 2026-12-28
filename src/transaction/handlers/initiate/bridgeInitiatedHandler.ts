@@ -1,4 +1,3 @@
-import { ethers } from 'ethers';
 import { BridgeOrigin } from '../../../types/types';
 import logger from '../../../utils/logger';
 import { GlobalHandler } from '../globalHandler';
@@ -69,37 +68,36 @@ export class BridgeInitiatedHandler extends GlobalHandler {
 
         const payload = event.payload;
 
-        const alreadyRelayed = await this.isMessageAlreadyRelayed(payload);
-        if (alreadyRelayed) {
-          logger.debug('Message already relayed on destination chain, skipping:', {
-            transactionHash,
-            payloadHash: ethers.keccak256(payload),
-          });
-          continue;
-        }
-
         // Determine event type
         const eventType =
           this.origin === BridgeOrigin.Ethereum ? 'DepositMessageSent' : 'WithdrawalSent';
+        const save = (finalizedTransactionHash: string) =>
+          this.transactionRepository.create({
+            bridgeInitiatedTransactionHash: transactionHash,
+            finalizedTransactionHash,
+            status: TransactionStatus.Pending,
+            payload: payload,
+            origin: this.origin,
+            eventType: eventType,
+            subgraphId: event.id,
+            originBlockNumber: Number(event.blockNumber),
+          });
 
-        // Send transaction to destination
-        const contractTx = await this.finalizeBridgeTransaction({ payload });
-
-        logger.info('Transaction sent successfully:', {
-          bridgeTxHash: transactionHash,
-          finalizedTxHash: contractTx.hash,
-        });
-
-        await this.transactionRepository.create({
-          bridgeInitiatedTransactionHash: transactionHash,
-          finalizedTransactionHash: contractTx.hash,
-          status: TransactionStatus.Pending,
-          payload: payload,
-          origin: this.origin,
-          eventType: eventType,
-          subgraphId: event.id,
-          originBlockNumber: Number(event.blockNumber),
-        });
+        const delivery = await this.findDelivery(payload);
+        if (delivery) {
+          logger.warn('Message was already delivered - saving it without sending', {
+            bridgeTxHash: transactionHash,
+            finalizedTxHash: delivery,
+          });
+          await save(delivery);
+        } else {
+          // The hash is saved first. After a stop, StalePendingTransactionHandler finds the transaction or sends it again.
+          const hash = await this.deliver(payload, save);
+          logger.info('Transaction sent successfully:', {
+            bridgeTxHash: transactionHash,
+            finalizedTxHash: hash,
+          });
+        }
 
         hasProcessed = true;
       } catch (error) {
@@ -114,53 +112,5 @@ export class BridgeInitiatedHandler extends GlobalHandler {
       }
     }
     return hasProcessed;
-  }
-
-  private async finalizeBridgeTransaction(transaction: any): Promise<any> {
-    const payload = transaction.payload;
-
-    const bridgeContract = this.getDestinationBridgeContract();
-    const wallet = this.getDestinationWallet();
-    const destinationChain = this.origin === BridgeOrigin.Ethereum ? 'Via' : 'Ethereum';
-
-    logger.info('Attempting to send transaction', {
-      destinationChain,
-      walletAddress: wallet.address,
-      origin: this.origin,
-    });
-
-    try {
-      const tx = await bridgeContract.receiveMessage.populateTransaction(payload);
-      return await wallet.sendTransaction({
-        to: tx.to,
-        data: tx.data,
-      });
-    } catch (txError) {
-      const errorMsg = txError instanceof Error ? txError.message : String(txError);
-      const errorStack = txError instanceof Error ? txError.stack : undefined;
-      logger.error('Failed to send transaction', {
-        error: errorMsg,
-        stack: errorStack,
-        destinationChain,
-        walletAddress: wallet.address,
-      });
-      throw txError;
-    }
-  }
-
-  private async isMessageAlreadyRelayed(payload: string): Promise<boolean> {
-    const messageManagerContract = this.getDestinationMessageManagerContract();
-    const payloadHash = ethers.keccak256(payload);
-
-    try {
-      const [status] = await messageManagerContract.getMessageInfo(payloadHash);
-      return status;
-    } catch (error) {
-      logger.warn('Failed to check message relay status, proceeding with relay', {
-        payloadHash,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
   }
 }

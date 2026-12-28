@@ -72,11 +72,10 @@ export class BridgeFinalizeHandler extends GlobalHandler {
           await this.transactionRepository.getTransactionByFinalizedHash(transactionHash);
 
         if (transaction && transaction.status === TransactionStatus.Pending) {
-          await this.transactionRepository.updateStatus(
-            transaction.id,
-            TransactionStatus.Finalized,
-            Number(event.blockNumber)
-          );
+          await this.transactionRepository.updatePending(transaction, {
+            status: TransactionStatus.Finalized,
+            blockNumber: Number(event.blockNumber),
+          });
           logger.info('Transaction finalized via subgraph event', {
             bridgeTxHash: transaction.bridgeInitiatedTransactionHash,
             finalizedTxHash: transactionHash,

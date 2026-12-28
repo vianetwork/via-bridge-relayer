@@ -5,6 +5,7 @@ export {
 } from './messageSentRepository.interface';
 
 export {
+  BridgeMessage,
   IMessageWithdrawalExecutedRepository,
   IDepositExecutedRepository,
 } from './executedEventRepository.interface';

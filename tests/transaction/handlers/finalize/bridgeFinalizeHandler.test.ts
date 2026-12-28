@@ -32,7 +32,7 @@ describe('BridgeFinalizeHandler', () => {
       getTransactionsByStatus: jest.fn().mockResolvedValue([]),
       getLastFinalizedBlock: jest.fn().mockResolvedValue(100),
       getTransactionByFinalizedHash: jest.fn(),
-      updateStatus: jest.fn().mockResolvedValue(undefined),
+      updatePending: jest.fn().mockResolvedValue(true),
     };
     const depositExecRepo = {
       getEventsSinceBlock: jest.fn().mockResolvedValue([]),
@@ -116,10 +116,9 @@ describe('BridgeFinalizeHandler', () => {
     expect(repos.transactionRepository.getTransactionByFinalizedHash).toHaveBeenCalledWith(
       '0xfinalizedHash'
     );
-    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(
-      1,
-      TransactionStatus.Finalized,
-      150
+    expect(repos.transactionRepository.updatePending).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1 }),
+      { status: TransactionStatus.Finalized, blockNumber: 150 }
     );
   });
 
@@ -160,9 +159,9 @@ describe('BridgeFinalizeHandler', () => {
     const res = await handler.handle();
 
     // Should return false as no NEW processing happened (or true if considered processed? Implementation returns hasProcessedItems based on updates)
-    // Implementation: hasProcessedItems = true ONLY if updateStatus is called.
+    // Implementation: hasProcessedItems = true ONLY if updatePending is called.
     expect(res).toBe(false);
-    expect(repos.transactionRepository.updateStatus).not.toHaveBeenCalled();
+    expect(repos.transactionRepository.updatePending).not.toHaveBeenCalled();
   });
 
   test('handles withdrawal events for Via origin', async () => {
@@ -219,10 +218,9 @@ describe('BridgeFinalizeHandler', () => {
       198,
       10
     );
-    expect(repos.transactionRepository.updateStatus).toHaveBeenCalledWith(
-      2,
-      TransactionStatus.Finalized,
-      160
+    expect(repos.transactionRepository.updatePending).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 2 }),
+      { status: TransactionStatus.Finalized, blockNumber: 160 }
     );
   });
 
@@ -234,7 +232,7 @@ describe('BridgeFinalizeHandler', () => {
       id: hash === '0x01' ? 1 : 2,
       status: TransactionStatus.Pending,
     }));
-    tx.updateStatus.mockRejectedValueOnce(new Error('write failed'));
+    tx.updatePending.mockRejectedValueOnce(new Error('write failed'));
     repos.messageWithdrawalExecutedRepository.getEventsSinceBlock.mockResolvedValue([
       { transactionHash: '0x01', blockNumber: 150 },
       { transactionHash: '0x02', blockNumber: 151 },
@@ -254,11 +252,22 @@ describe('BridgeFinalizeHandler', () => {
     );
 
     expect(await handler.handle()).toBe(false);
-    expect(tx.updateStatus.mock.calls).toEqual([[1, TransactionStatus.Finalized, 150]]);
+    expect(tx.updatePending.mock.calls).toEqual([
+      [
+        expect.objectContaining({ id: 1 }),
+        { status: TransactionStatus.Finalized, blockNumber: 150 },
+      ],
+    ]);
     expect(await handler.handle()).toBe(true);
-    expect(tx.updateStatus.mock.calls.slice(1)).toEqual([
-      [1, TransactionStatus.Finalized, 150],
-      [2, TransactionStatus.Finalized, 151],
+    expect(tx.updatePending.mock.calls.slice(1)).toEqual([
+      [
+        expect.objectContaining({ id: 1 }),
+        { status: TransactionStatus.Finalized, blockNumber: 150 },
+      ],
+      [
+        expect.objectContaining({ id: 2 }),
+        { status: TransactionStatus.Finalized, blockNumber: 151 },
+      ],
     ]);
   });
 });

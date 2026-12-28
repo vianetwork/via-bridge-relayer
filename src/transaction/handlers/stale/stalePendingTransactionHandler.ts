@@ -1,3 +1,4 @@
+import { ethers } from 'ethers';
 import { GlobalHandler } from '../globalHandler';
 import { Transaction, TransactionStatus } from '../../../entities/transactions.entity';
 import {
@@ -19,8 +20,8 @@ import * as viaEthers from 'via-ethers';
  * 3. For each transaction, gets the receipt from the appropriate chain
  * 4. Updates status based on receipt:
  *    - receipt.status === 1: mark as appropriate success status
- *    - receipt.status === 0: mark as Failed
- *    - receipt is null: mark as Failed (transaction dropped/stuck)
+ *    - otherwise: look for another delivery of the message, wait, or send it again
+ *      (a VaultControllerTransaction is marked as Failed)
  */
 export class StalePendingTransactionHandler extends GlobalHandler {
   async handle(): Promise<boolean> {
@@ -108,34 +109,8 @@ export class StalePendingTransactionHandler extends GlobalHandler {
 
     const receipt = await provider.getTransactionReceipt(txHash);
 
-    if (receipt === null) {
-      // Transaction not found - mark as Failed (dropped/stuck)
-      logger.warn('Stale transaction not found on chain - marking as Failed', {
-        transactionId: transaction.id,
-        txHash,
-        createdAt: transaction.createdAt,
-      });
-
-      await this.transactionRepository.updateStatus(
-        transaction.id as number,
-        TransactionStatus.Failed
-      );
-      return true;
-    }
-
-    if (receipt.status === 0) {
-      // Transaction failed on chain - mark as Failed
-      logger.warn('Stale transaction failed on chain - marking as Failed', {
-        transactionId: transaction.id,
-        txHash,
-        blockNumber: receipt.blockNumber,
-      });
-
-      await this.transactionRepository.updateStatus(
-        transaction.id as number,
-        TransactionStatus.Failed
-      );
-      return true;
+    if (receipt === null || receipt.status === 0) {
+      return this.recoverTransaction(transaction, receipt !== null);
     }
 
     if (receipt.status === 1) {
@@ -166,11 +141,10 @@ export class StalePendingTransactionHandler extends GlobalHandler {
           l1BatchNumber: viaReceipt.l1BatchNumber,
         });
 
-        await this.transactionRepository.updateStatus(
-          transaction.id as number,
-          TransactionStatus.Finalized,
-          Number(receipt.blockNumber)
-        );
+        await this.transactionRepository.updatePending(transaction, {
+          status: TransactionStatus.Finalized,
+          blockNumber: Number(receipt.blockNumber),
+        });
         return true;
       } else {
         // Destination is Ethereum (L1) - need to check block confirmations
@@ -203,15 +177,64 @@ export class StalePendingTransactionHandler extends GlobalHandler {
           }
         );
 
-        await this.transactionRepository.updateStatus(
-          transaction.id as number,
-          TransactionStatus.Finalized,
-          Number(receipt.blockNumber)
-        );
+        await this.transactionRepository.updatePending(transaction, {
+          status: TransactionStatus.Finalized,
+          blockNumber: Number(receipt.blockNumber),
+        });
         return true;
       }
     }
 
+    return false;
+  }
+
+  /** The saved transaction did not deliver the message. Another one may have, or the message is sent again. */
+  private async recoverTransaction(transaction: Transaction, reverted: boolean): Promise<boolean> {
+    const { id, payload, finalizedTransactionHash: txHash } = transaction;
+    const saveHash = async (finalizedTransactionHash: string) => {
+      const change = { finalizedTransactionHash };
+      if (await this.transactionRepository.updatePending(transaction, change)) return;
+      // Nothing may be sent for it any more.
+      throw new Error('Another worker has changed the row');
+    };
+
+    // Rows from old relayer versions can lack the payload, and then nothing can be recovered.
+    const delivery = payload ? await this.findDelivery(payload) : null;
+    if (!payload || (reverted && !delivery)) {
+      logger.warn('Stale transaction did not deliver its message - marking as Failed', {
+        transactionId: id,
+        txHash,
+      });
+      await this.transactionRepository.updatePending(transaction, {
+        status: TransactionStatus.Failed,
+      });
+      return true;
+    }
+
+    if (delivery && ![ethers.ZeroHash, txHash].includes(delivery)) {
+      logger.warn('Message was delivered by another transaction', { transactionId: id, delivery });
+      await saveHash(delivery);
+      return this.checkAndUpdateTransaction({ ...transaction, finalizedTransactionHash: delivery });
+    }
+
+    if (!delivery && !(await this.destinationProvider.getTransaction(txHash))) {
+      // Not even waiting: the relayer stopped before sending, or the transaction was dropped.
+      // This cannot pay twice, because the message manager accepts each message once.
+      const hash = await this.deliver(payload, saveHash);
+      logger.warn('Stale transaction not found on chain - sent the message again', {
+        transactionId: id,
+        previousTxHash: txHash,
+        txHash: hash,
+      });
+      return false;
+    }
+
+    logger.warn('Stale transaction still waits for its block or for the index', {
+      transactionId: id,
+      txHash,
+    });
+    // Saving restarts the timeout, so that every old row gets its turn.
+    await saveHash(txHash);
     return false;
   }
 

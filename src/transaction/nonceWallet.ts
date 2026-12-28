@@ -3,20 +3,30 @@ import * as viaEthers from 'via-ethers';
 import { appConfig } from '../utils/config';
 import { Mutex } from 'async-mutex';
 
+export interface SignedRelay {
+  signed: string;
+  hash: string;
+}
+
 /**
  * L1 Nonce Wallet - Uses ethers for Ethereum L1 transactions
  */
 export class L1NonceWallet extends ethers.Wallet {
-  private nonceMutex = new Mutex();
+  /** Held from signing to sending, because withdrawals and vault updates share this account. */
+  public readonly submissions = new Mutex();
 
   constructor(privateKey: string, provider: ethers.Provider) {
     super(privateKey, provider);
   }
 
-  public async getNonce(): Promise<number> {
-    return await this.nonceMutex.runExclusive(() => {
-      return super.getNonce();
-    });
+  public async sendTransaction(tx: ethers.TransactionRequest): Promise<ethers.TransactionResponse> {
+    return this.submissions.runExclusive(() => super.sendTransaction(tx));
+  }
+
+  /** Returns the hash before the transaction is sent. */
+  public async signRelay(tx: ethers.TransactionRequest): Promise<SignedRelay> {
+    const signed = await this.signTransaction(await this.populateTransaction(tx));
+    return { signed, hash: ethers.Transaction.from(signed).hash! };
   }
 }
 
@@ -24,16 +34,17 @@ export class L1NonceWallet extends ethers.Wallet {
  * L2 Nonce Wallet - Uses via-ethers for Via L2 transactions
  */
 export class L2NonceWallet extends viaEthers.Wallet {
-  private nonceMutex = new Mutex();
+  /** Held from signing to sending. */
+  public readonly submissions = new Mutex();
 
   constructor(privateKey: string, provider: viaEthers.Provider) {
     super(privateKey, provider);
   }
 
-  public async getNonce(): Promise<number> {
-    return await this.nonceMutex.runExclusive(() => {
-      return super.getNonce();
-    });
+  /** Returns the hash before the transaction is sent. */
+  public async signRelay(tx: ethers.TransactionRequest): Promise<SignedRelay> {
+    const signed = await this.signTransaction(tx);
+    return { signed, hash: viaEthers.types.Transaction.from(signed).hash! };
   }
 }
 

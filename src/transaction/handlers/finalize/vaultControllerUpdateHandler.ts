@@ -110,7 +110,8 @@ export class VaultControllerUpdateHandler extends GlobalHandler {
       const existing = groups.get(groupKey);
       if (existing) {
         existing.transactions.push(tx);
-        existing.withdrawalEvents.push(event);
+        // Two rows can share a delivery. The vault refuses the whole update if a message is in it twice.
+        if (!existing.withdrawalEvents.includes(event)) existing.withdrawalEvents.push(event);
       } else {
         groups.set(groupKey, {
           l1BatchNumber: tx.l1BatchNumber,

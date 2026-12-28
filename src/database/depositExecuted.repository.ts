@@ -1,6 +1,6 @@
 import { DepositExecuted } from '../entities/depositExecuted.entity';
 import { GraphBaseRepository } from './base.repository';
-import { IDepositExecutedRepository } from './interfaces';
+import { BridgeMessage, IDepositExecutedRepository } from './interfaces';
 
 export class DepositExecutedRepository
   extends GraphBaseRepository<DepositExecuted>
@@ -10,9 +10,9 @@ export class DepositExecutedRepository
     super(DepositExecuted);
   }
 
-  async findByNonce(nonce: number): Promise<DepositExecuted | null> {
-    const repository = this.getRepository();
-    return await repository.findOne({ where: { nonce } });
+  async findByMessage(message: BridgeMessage): Promise<DepositExecuted | null> {
+    const { nonce, vault, receiver: user, shares } = message;
+    return this.getRepository().findOneBy({ nonce, vault, user, shares } as any);
   }
 
   async getEventsSinceBlock(
