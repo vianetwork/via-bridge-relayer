@@ -1,6 +1,6 @@
 import { MessageWithdrawalExecuted } from '../entities/messageWithdrawalExecuted.entity';
 import { GraphBaseRepository } from './base.repository';
-import { IMessageWithdrawalExecutedRepository } from './interfaces';
+import { BridgeMessage, IMessageWithdrawalExecutedRepository } from './interfaces';
 
 export class MessageWithdrawalExecutedRepository
   extends GraphBaseRepository<MessageWithdrawalExecuted>
@@ -10,9 +10,10 @@ export class MessageWithdrawalExecutedRepository
     super(MessageWithdrawalExecuted);
   }
 
-  async findByNonce(vaultNonce: number): Promise<MessageWithdrawalExecuted | null> {
-    const repository = this.getRepository();
-    return await repository.findOne({ where: { vaultNonce } });
+  async findByMessage(message: BridgeMessage): Promise<MessageWithdrawalExecuted | null> {
+    const { nonce: vaultNonce, vault: l1Vault, receiver, shares } = message;
+    // The column transformers write a bigint without loss, only the entity types say number.
+    return this.getRepository().findOneBy({ vaultNonce, l1Vault, receiver, shares } as any);
   }
 
   async getEventsSinceBlock(

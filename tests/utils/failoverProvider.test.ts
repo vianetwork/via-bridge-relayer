@@ -85,6 +85,7 @@ describe('FailoverProvider', () => {
       expect(ethers.JsonRpcProvider).toHaveBeenCalledTimes(1);
       expect(ethers.JsonRpcProvider).toHaveBeenCalledWith(config.rpcUrls[0], undefined, {
         staticNetwork: true,
+        cacheTimeout: -1,
       });
       expect(mockProviders[0].pollingInterval).toBe(12000);
     });
@@ -128,6 +129,7 @@ describe('FailoverProvider', () => {
       const network = mockProviders[0]._network;
       expect(ethers.JsonRpcProvider).toHaveBeenLastCalledWith(config.rpcUrls[1], network, {
         staticNetwork: network,
+        cacheTimeout: -1,
       });
       expect(mockProviders[1].pollingInterval).toBe(12000);
     });

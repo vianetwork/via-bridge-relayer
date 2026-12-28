@@ -1,9 +1,10 @@
 import { MessageWithdrawalExecuted } from '../entities/messageWithdrawalExecuted.entity';
-import { IMessageWithdrawalExecutedRepository } from '../database/interfaces';
+import { BridgeMessage, IMessageWithdrawalExecutedRepository } from '../database/interfaces';
 import { GraphQLClient } from './graphqlClient';
 import {
   MESSAGE_WITHDRAWAL_EXECUTED_QUERY,
   MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY,
+  MESSAGE_WITHDRAWAL_EXECUTED_BY_MESSAGE_QUERY,
 } from './queries';
 import { MessageWithdrawalExecutedQueryResponse, GraphQLMessageWithdrawalExecuted } from './types';
 
@@ -31,39 +32,23 @@ export class MessageWithdrawalExecutedGraphQLRepository implements IMessageWithd
     return this.connected;
   }
 
-  async findByNonce(vaultNonce: number): Promise<MessageWithdrawalExecuted | null> {
+  async findByMessage(message: BridgeMessage): Promise<MessageWithdrawalExecuted | null> {
     if (!this.connected) {
       throw new Error('GraphQL repository not connected');
     }
 
-    // Query for a specific nonce using a filtered query
-    const query = `
-      query MessageWithdrawalExecutedByNonce($vaultNonce: BigInt!) {
-        messageWithdrawalExecuteds(
-          where: { vaultNonce: $vaultNonce }
-          first: 1
-        ) {
-          id
-          vaultNonce
-          l1Vault
-          receiver
-          shares
-          blockNumber
-          blockTimestamp
-          transactionHash
-        }
+    const { nonce, vault, receiver, shares } = message;
+    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(
+      MESSAGE_WITHDRAWAL_EXECUTED_BY_MESSAGE_QUERY,
+      {
+        vaultNonce: nonce.toString(),
+        l1Vault: vault.toLowerCase(),
+        receiver: receiver.toLowerCase(),
+        shares: shares.toString(),
       }
-    `;
-
-    const response = await this.client.query<MessageWithdrawalExecutedQueryResponse>(query, {
-      vaultNonce: vaultNonce.toString(),
-    });
-
-    if (response.messageWithdrawalExecuteds.length === 0) {
-      return null;
-    }
-
-    return this.transformToEntity(response.messageWithdrawalExecuteds[0]);
+    );
+    const [event] = response.messageWithdrawalExecuteds;
+    return event ? this.transformToEntity(event) : null;
   }
 
   async getEventsSinceBlock(

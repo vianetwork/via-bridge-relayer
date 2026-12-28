@@ -28,18 +28,14 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
   // createTransaction method removed as it depended on BridgeInitiatedEvent
   // Use create() directly with Partial<Transaction>
 
-  async updateStatus(
-    transactionId: number,
-    status: TransactionStatus,
-    blockNumber?: number,
-    l1BatchNumber?: number
-  ): Promise<void> {
-    const updateData: { status: TransactionStatus; blockNumber?: number; l1BatchNumber?: number } =
-      { status, blockNumber };
-    if (l1BatchNumber !== undefined) {
-      updateData.l1BatchNumber = l1BatchNumber;
-    }
-    await this.update(transactionId, updateData);
+  /** Changes a row only while it still waits for the same transaction, because several workers use it at once. */
+  async updatePending(
+    { id, finalizedTransactionHash }: Transaction,
+    change: Partial<Pick<Transaction, 'status' | 'finalizedTransactionHash' | 'blockNumber'>>
+  ): Promise<boolean> {
+    const waiting = { id, finalizedTransactionHash, status: TransactionStatus.Pending };
+    const { affected } = await this.getRepository().update(waiting, change);
+    return affected === 1;
   }
 
   async getTransactionsByStatus(
@@ -291,8 +287,8 @@ export class TransactionRepository extends RelayerBaseRepository<Transaction> {
       .createQueryBuilder('transaction')
       .where('transaction.status = :status', { status: TransactionStatus.Pending })
       .andWhere('transaction.origin = :origin', { origin })
-      .andWhere('transaction.createdAt < :cutoffTime', { cutoffTime })
-      .orderBy('transaction.createdAt', 'ASC');
+      .andWhere('transaction.updatedAt < :cutoffTime', { cutoffTime })
+      .orderBy('transaction.updatedAt', 'ASC');
 
     if (limit) {
       queryBuilder.limit(limit);

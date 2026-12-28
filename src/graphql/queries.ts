@@ -65,6 +65,29 @@ export const MESSAGE_WITHDRAWAL_EXECUTED_QUERY = `
   }
 `;
 
+export const MESSAGE_WITHDRAWAL_EXECUTED_BY_MESSAGE_QUERY = `
+  query MessageWithdrawalExecutedByMessage(
+    $vaultNonce: BigInt!
+    $l1Vault: Bytes!
+    $receiver: Bytes!
+    $shares: BigInt!
+  ) {
+    messageWithdrawalExecuteds(
+      where: { vaultNonce: $vaultNonce, l1Vault: $l1Vault, receiver: $receiver, shares: $shares }
+      first: 1
+    ) {
+      id
+      vaultNonce
+      l1Vault
+      receiver
+      shares
+      blockNumber
+      blockTimestamp
+      transactionHash
+    }
+  }
+`;
+
 export const MESSAGE_WITHDRAWAL_EXECUTED_BY_HASHES_QUERY = `
   query MessageWithdrawalExecutedsByHashes($hashes: [Bytes!]!) {
     messageWithdrawalExecuteds(

@@ -96,7 +96,11 @@ export class FailoverProvider extends ethers.AbstractProvider {
   }
 
   private createProvider(url: string, network?: ethers.Network) {
-    const provider = new ethers.JsonRpcProvider(url, network, { staticNetwork: network ?? true });
+    // Without this, two payments within 250 ms get the same nonce.
+    const provider = new ethers.JsonRpcProvider(url, network, {
+      staticNetwork: network ?? true,
+      cacheTimeout: -1,
+    });
     provider.pollingInterval = 12000;
     return provider;
   }

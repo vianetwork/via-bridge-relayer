@@ -91,24 +91,18 @@ describe('TransactionRepository', () => {
     });
   });
 
-  describe('updateStatus', () => {
-    it('should update transaction status without block number', async () => {
-      await repository.updateStatus(1, TransactionStatus.Pending);
-
-      expect(mockBaseRepository.update).toHaveBeenCalledWith(1, {
-        status: TransactionStatus.Pending,
-        blockNumber: undefined,
-      });
-    });
-
-    it('should update transaction status with block number', async () => {
-      await repository.updateStatus(1, TransactionStatus.Finalized, 12345);
-
-      expect(mockBaseRepository.update).toHaveBeenCalledWith(1, {
-        status: TransactionStatus.Finalized,
-        blockNumber: 12345,
-      });
-    });
+  test.each([
+    [1, true],
+    [0, false],
+  ])('a change to %s waiting rows returns %s', async (affected, changed) => {
+    mockRepository.update = jest.fn().mockResolvedValue({ affected });
+    const row = { id: 7, finalizedTransactionHash: '0x02', status: TransactionStatus.Finalized };
+    const change = { finalizedTransactionHash: '0x03' };
+    expect(await repository.updatePending(row as any, change)).toBe(changed);
+    expect(mockRepository.update).toHaveBeenCalledWith(
+      { id: 7, finalizedTransactionHash: '0x02', status: TransactionStatus.Pending },
+      change
+    );
   });
 
   describe('getTransactionsByStatus', () => {
