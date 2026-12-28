@@ -49,8 +49,22 @@ export class BridgeInitiatedHandler extends GlobalHandler {
         afterId
       );
       const rows = await this.transactionRepository.findByPayloads(events.map((e) => e.payload));
-      const known = new Set(rows.map((row) => row.payload));
-      const newEvents = events.filter((event) => !known.has(event.payload));
+      const newEvents = [];
+      for (const event of events) {
+        const row = rows.find(({ payload }) => payload === event.payload);
+        if (!row) {
+          newEvents.push(event);
+        } else if (
+          this.origin === BridgeOrigin.Via &&
+          newEvents.length === 0 &&
+          (row.bridgeInitiatedTransactionHash !== event.transactionHash ||
+            row.originBlockNumber !== event.blockNumber)
+        ) {
+          // After a rollback, the same message can come from another block or another transaction.
+          // Its row can move the cursor, so it must wait until earlier new messages are saved.
+          await this.transactionRepository.updateOrigin(row.id, event);
+        }
+      }
       if (newEvents.length > 0 || events.length < this.transactionBatchSize) return newEvents;
       ({ blockNumber: fromBlock, id: afterId } = events[events.length - 1]);
     }

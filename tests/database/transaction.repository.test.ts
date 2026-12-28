@@ -239,4 +239,28 @@ describe('TransactionRepository', () => {
       expect(result).toBe(0);
     });
   });
+
+  test.each([
+    [BridgeOrigin.Ethereum, false],
+    [BridgeOrigin.Via, true],
+  ])('the cursor of origin %s counts only final rows: %s', async (origin, onlyFinal) => {
+    const query: any = {
+      select: jest.fn(() => query),
+      where: jest.fn(() => query),
+      andWhere: jest.fn(() => query),
+      getRawOne: jest.fn(async () => ({ maxBlock: '12' })),
+    };
+    mockRepository.createQueryBuilder.mockReturnValue(query);
+    expect(await repository.getLastProcessedBlock(origin)).toBe(12);
+    expect(query.andWhere.mock.calls).toEqual(
+      onlyFinal
+        ? [
+            [
+              expect.any(String),
+              { statuses: [TransactionStatus.L1BatchFinalized, TransactionStatus.VaultUpdated] },
+            ],
+          ]
+        : []
+    );
+  });
 });
